@@ -42930,24 +42930,8 @@ var kaspaPortal = new KaspaPortal();
 async function ensurePortalConnected() {
   await kaspaPortal.init();
   if (!kaspaPortal.isReady) {
-    let rpcUrl;
-    let networkId;
-    try {
-      const raw = typeof window !== "undefined" ? window.localStorage.getItem("ks-node-settings") : null;
-      if (raw) {
-        const settings = JSON.parse(raw);
-        if (typeof settings?.rpcUrl === "string" && settings.rpcUrl.trim()) {
-          rpcUrl = settings.rpcUrl.trim();
-        }
-        if (typeof settings?.networkId === "string" && settings.networkId.trim()) {
-          networkId = settings.networkId.trim();
-        }
-      }
-    } catch {
-    }
     await kaspaPortal.connect({
-      networkId: networkId || "testnet-10",
-      rpcUrl,
+      networkId: "testnet-10",
       startIntelligence: true
     });
     console.log("connected");
@@ -43299,7 +43283,7 @@ function VRFVisualizer() {
     },
     /* @__PURE__ */ import_react27.default.createElement("div", { className: "flex items-center justify-between mb-2" }, /* @__PURE__ */ import_react27.default.createElement("div", { className: "flex items-center gap-2" }, /* @__PURE__ */ import_react27.default.createElement("span", { className: "text-xs text-muted-foreground" }, "Block #", block.id.toString().slice(-6)), /* @__PURE__ */ import_react27.default.createElement("span", { className: cn("text-xs font-medium", getSourceColor(block.source)) }, "(", getSourceLabel(block.source), ")")), currentProcessing === block.id ? /* @__PURE__ */ import_react27.default.createElement(LoaderCircle, { className: "w-4 h-4 text-primary animate-spin" }) : block.processed ? /* @__PURE__ */ import_react27.default.createElement(CircleCheckBig, { className: "w-4 h-4 text-neon-green" }) : /* @__PURE__ */ import_react27.default.createElement("span", { className: "text-xs text-muted-foreground" }, "Pending")),
     /* @__PURE__ */ import_react27.default.createElement("div", { className: "space-y-1" }, /* @__PURE__ */ import_react27.default.createElement("div", { className: "flex items-center gap-2" }, /* @__PURE__ */ import_react27.default.createElement(Hash, { className: "w-3 h-3 text-muted-foreground" }), /* @__PURE__ */ import_react27.default.createElement("code", { className: "text-xs font-mono text-muted-foreground truncate" }, block.hash.slice(0, 24), "...")), /* @__PURE__ */ import_react27.default.createElement("div", { className: "flex items-center gap-2" }, /* @__PURE__ */ import_react27.default.createElement(Binary, { className: "w-3 h-3 text-muted-foreground" }), /* @__PURE__ */ import_react27.default.createElement("code", { className: "text-xs font-mono text-muted-foreground" }, "Nonce: ", block.nonce.slice(0, 8), "...")))
-  ))), blocks.length === 0 && isConnecting && /* @__PURE__ */ import_react27.default.createElement("div", { className: "flex flex-col items-center justify-center gap-3 py-10 text-muted-foreground text-sm" }, /* @__PURE__ */ import_react27.default.createElement(LoaderCircle, { className: "w-5 h-5 text-primary animate-spin" }), /* @__PURE__ */ import_react27.default.createElement("span", null, "Connecting to Kaspa...")), blocks.length === 0 && !isConnecting && isAwaitingBlocks && /* @__PURE__ */ import_react27.default.createElement("div", { className: "flex flex-col items-center justify-center gap-3 py-10 text-muted-foreground text-sm" }, /* @__PURE__ */ import_react27.default.createElement(LoaderCircle, { className: "w-5 h-5 text-primary animate-spin" }), /* @__PURE__ */ import_react27.default.createElement("span", null, "Waiting for blocks...")), blocks.length === 0 && !isConnecting && !isAwaitingBlocks && /* @__PURE__ */ import_react27.default.createElement("div", { className: "text-center py-8 text-muted-foreground text-sm" }, "Start collection to see incoming blocks"))), /* @__PURE__ */ import_react27.default.createElement("div", { className: "glass rounded-xl p-6 border border-border/50" }, /* @__PURE__ */ import_react27.default.createElement("div", { className: "flex items-center gap-2 mb-4" }, /* @__PURE__ */ import_react27.default.createElement(Shuffle, { className: "w-5 h-5 text-kaspa-primary" }), /* @__PURE__ */ import_react27.default.createElement("h3", { className: "font-semibold" }, "Recursive Folding")), currentProcessing ? /* @__PURE__ */ import_react27.default.createElement("div", { className: "space-y-4" }, /* @__PURE__ */ import_react27.default.createElement("div", { className: "text-sm text-muted-foreground mb-4" }, "Processing block through 4-step folding algorithm..."), /* @__PURE__ */ import_react27.default.createElement("div", { className: "space-y-2" }, ["Initial Mix", "SHA-256 Fold", "SHA-256 Fold II", "Final Fold"].map((stepLabel, step) => /* @__PURE__ */ import_react27.default.createElement(
+  ))), blocks.length === 0 && isConnecting && /* @__PURE__ */ import_react27.default.createElement("div", { className: "flex flex-col items-center justify-center gap-3 py-10 text-muted-foreground text-sm" }, /* @__PURE__ */ import_react27.default.createElement(LoaderCircle, { className: "w-5 h-5 text-primary animate-spin" }), /* @__PURE__ */ import_react27.default.createElement("span", null, "Connecting to Kaspa...")), blocks.length === 0 && !isConnecting && isAwaitingBlocks && /* @__PURE__ */ import_react27.default.createElement("div", { className: "flex flex-col items-center justify-center gap-3 py-10 text-muted-foreground text-sm" }, /* @__PURE__ */ import_react27.default.createElement(LoaderCircle, { className: "w-5 h-5 text-primary animate-spin" }), /* @__PURE__ */ import_react27.default.createElement("span", null, "Filling up buffer...")), blocks.length === 0 && !isConnecting && !isAwaitingBlocks && /* @__PURE__ */ import_react27.default.createElement("div", { className: "text-center py-8 text-muted-foreground text-sm" }, "Start collection to see incoming blocks"))), /* @__PURE__ */ import_react27.default.createElement("div", { className: "glass rounded-xl p-6 border border-border/50" }, /* @__PURE__ */ import_react27.default.createElement("div", { className: "flex items-center gap-2 mb-4" }, /* @__PURE__ */ import_react27.default.createElement(Shuffle, { className: "w-5 h-5 text-kaspa-primary" }), /* @__PURE__ */ import_react27.default.createElement("h3", { className: "font-semibold" }, "Recursive Folding")), currentProcessing ? /* @__PURE__ */ import_react27.default.createElement("div", { className: "space-y-4" }, /* @__PURE__ */ import_react27.default.createElement("div", { className: "text-sm text-muted-foreground mb-4" }, "Processing block through 4-step folding algorithm..."), /* @__PURE__ */ import_react27.default.createElement("div", { className: "space-y-2" }, ["Initial Mix", "SHA-256 Fold", "SHA-256 Fold II", "Final Fold"].map((stepLabel, step) => /* @__PURE__ */ import_react27.default.createElement(
     motion.div,
     {
       key: step,

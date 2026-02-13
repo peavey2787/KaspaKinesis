@@ -32404,7 +32404,7 @@ var kaspaPortal = new KaspaPortal();
 // kktp/adapters/kaspaAdapter.js
 var _KaspaAdapter = class _KaspaAdapter {
   /**
-  * @param {import('@/kktp/engine/kaspa/kaspaPortal.js').KaspaPortal} [portal]
+   * @param {import('@/kktp/engine/kaspa/kaspaPortal.js').KaspaPortal} [portal]
    */
   constructor(portal = kaspaPortal) {
     if (!portal) {
@@ -32471,6 +32471,13 @@ var _KaspaAdapter = class _KaspaAdapter {
    */
   async getAddress() {
     return this._portal.address;
+  }
+  /**
+   * List all wallet filenames stored in browser storage.
+   * @returns {Promise<Array>} Array of wallet descriptors
+   */
+  async getAllWallets() {
+    return await this._portal.getAllWallets();
   }
   /**
    * Check if the wallet is initialized.
@@ -41999,7 +42006,7 @@ __name(clearDmBuffer, "clearDmBuffer");
 
 // kktp/lobby/parts/lobbyUtxo.js
 var log28 = Logger.create(LogModule.lobby.parts.lobbyUtxo);
-async function waitForUtxoRefresh(ctx, delayMs = 1500, maxWaitMs = 5e3) {
+async function waitForUtxoRefresh(ctx, delayMs = 500, maxWaitMs = 3e3) {
   if (!ctx.adapter || typeof ctx.adapter.getBalance !== "function") {
     log28.warn("KKTP Lobby: No adapter.getBalance available for UTXO refresh");
     return;
@@ -42056,12 +42063,16 @@ async function sendWithRetry(ctx, mailboxId, message, maxRetries = 3) {
         isUtxoError: utxoError
       });
       if (attempt < maxRetries) {
-        const delay = Math.pow(2, attempt - 1) * 1e3;
-        log28.info("KKTP Lobby: Retrying in", { delayMs: delay });
+        const RETRY_DELAY_MS = 500;
+        log28.info("KKTP Lobby: Retrying in", {
+          delayMs: RETRY_DELAY_MS,
+          attempt,
+          maxRetries
+        });
         if (utxoError) {
-          await waitForUtxoRefresh(ctx, delay, delay + 2e3);
+          await waitForUtxoRefresh(ctx, RETRY_DELAY_MS);
         } else {
-          await new Promise((resolve) => setTimeout(resolve, delay));
+          await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
         }
       }
     }
@@ -42395,7 +42406,7 @@ async function rotateKey(ctx, reason = "Scheduled rotation") {
   for (let i = 0; i < membersToNotify.length; i++) {
     const { pubSig, member } = membersToNotify[i];
     if (i > 0) {
-      await waitForUtxoRefresh(ctx, 1e3, 3e3);
+      await waitForUtxoRefresh(ctx);
     }
     try {
       await sendWithRetry(ctx, member.dmMailboxId, distributionJson, 3);
@@ -42563,7 +42574,7 @@ async function broadcastMemberEvent(ctx, eventType, member) {
       });
     }
     if (i < recipients.length - 1) {
-      await waitForUtxoRefresh(ctx, 1e3, 3e3);
+      await waitForUtxoRefresh(ctx);
     }
   }
 }
@@ -42666,7 +42677,7 @@ async function acceptJoinRequest(ctx, dmMailboxId, request) {
     ctx.lobby.members.delete(pubSig);
     throw err;
   }
-  await waitForUtxoRefresh(ctx, 1500, 5e3);
+  await waitForUtxoRefresh(ctx);
   try {
     await broadcastMemberEvent(ctx, "join", member);
   } catch (err) {
@@ -42750,7 +42761,7 @@ async function processJoinQueue(ctx) {
         log32.info("KKTP Lobby: Waiting for UTXO refresh before next join", {
           remainingInQueue: ctx.joinRequestQueue.length
         });
-        await waitForUtxoRefresh(ctx, 1500, 5e3);
+        await waitForUtxoRefresh(ctx);
       }
     }
   } finally {
@@ -42889,7 +42900,7 @@ async function waitForJoinCode(ctx, sid, pubSig) {
     const timeout = setTimeout(() => {
       if (unsubscribeMatch) unsubscribeMatch();
       resolve(null);
-    }, 2e4);
+    }, 5e3);
     const handler = /* @__PURE__ */ __name((match) => {
       log33.debug("[LobbyDiscovery] Discovery match received:", match);
       const rawPayload = match?.decodedPayload;
@@ -42956,7 +42967,7 @@ async function resolveJoinCode(ctx, joinCode) {
         txId: truncate(matchTxId, 16)
       });
     }, "onMatch"),
-    maxSeconds: 10
+    maxSeconds: 30
   });
   if (!foundDiscovery) {
     throw new Error(
@@ -43568,7 +43579,7 @@ var _LobbyManager = class _LobbyManager {
     } catch (err) {
       log36.warn("KKTP Lobby: Failed to broadcast close", err.message);
     }
-    await waitForUtxoRefresh(this._ctx, 1500, 3e3);
+    await waitForUtxoRefresh(this._ctx);
     this._ctx.callbacks.onLobbyClose?.(reason);
     this._cleanup();
   }
@@ -43634,7 +43645,7 @@ var _LobbyManager = class _LobbyManager {
         lobbyId: lobbyDiscovery.sid?.slice(0, 16),
         dmMailboxId: dmMailboxId?.slice(0, 16)
       });
-      return { pending: true, lobbyId: lobbyDiscovery.sid, dmMailboxId };
+      return { pending: true, lobbyId: lobbyDiscovery.sid, dmMailboxId, lobbyName: lobbyDiscovery?.meta?.lobby_name ?? null };
     } catch (err) {
       this._setState(LOBBY_STATES.IDLE);
       this._pendingJoin = null;
@@ -44201,35 +44212,48 @@ var _KKGameEngine = class _KKGameEngine {
     this._customSystemMap = null;
   }
   /**
-   * Enable or disable internal logging for THIS instance only.
+   * Control GLOBAL logging behavior.
    *
-   * Instance-scoped: multiple KKGameEngine instances can have independent
-   * logging configurations without affecting each other.
+   * This method updates Logger's global switches so all modules follow
+   * one policy:
+   * - false: disable all logs
+   * - true: enable all logs
+   * - string / { root }: enable logs only for that module tree
    *
    * @param {boolean|string|Object} enabled - Logging configuration
-   *   - false: Disable logging for this instance
-   *   - true: Enable all logging for this instance
-   *   - string: Enable only the specified module (e.g., "kktp.kkGameEngine")
-   *   - { root: string }: Enable only the specified module root
+   *   - false: Disable all logs globally
+   *   - true: Enable all logs globally
+   *   - string: Enable only the specified module tree globally
+   *   - { root: string }: Enable only the specified module tree globally
    * @returns {KKGameEngine} For chaining
    */
   logging(enabled = false) {
     if (enabled === false) {
       this._logModuleFilter = "__disabled__";
+      Logger.resetModules();
+      Logger.setEnabled(false);
       return this;
     }
     if (typeof enabled === "string") {
       this._logModuleFilter = enabled;
+      Logger.resetModules();
+      Logger.setEnabled(false);
+      Logger.enableModule(enabled);
       return this;
     }
     if (enabled && typeof enabled === "object") {
       const moduleName = enabled.root ?? null;
       if (moduleName) {
         this._logModuleFilter = moduleName;
+        Logger.resetModules();
+        Logger.setEnabled(false);
+        Logger.enableModule(moduleName);
         return this;
       }
     }
     this._logModuleFilter = null;
+    Logger.resetModules();
+    Logger.setEnabled(true);
     return this;
   }
   /**
@@ -45236,6 +45260,89 @@ var _KKGameEngine = class _KKGameEngine {
       this._address = null;
       this._balanceKas = 0;
     }
+  }
+  /**
+   * List all wallet filenames stored in browser storage.
+   * Does not require an active wallet — only needs WASM + adapter init.
+   *
+   * @returns {Promise<Array>} Array of wallet descriptors
+   *
+   * @example
+   * const wallets = await game.getAllWallets();
+   * wallets.forEach(w => console.log(w.filename ?? w.title));
+   */
+  async getAllWallets() {
+    if (!this._adapter) {
+      this._adapter = new KaspaAdapter();
+      await this._withTimeout(
+        this._adapter.init(),
+        TIMEOUTS.INIT,
+        "WASM initialization timed out"
+      );
+    }
+    try {
+      const wallets = await this._adapter.getAllWallets();
+      if (Array.isArray(wallets) && wallets.length > 0) {
+        return wallets;
+      }
+    } catch (err) {
+      log37.debug("KKGameEngine.getAllWallets adapter enumerate failed; using IndexedDB fallback", err?.message ?? err);
+    }
+    return await this._listWalletsFromIndexedDb();
+  }
+  /**
+   * Fallback wallet listing from the encrypted wallet metadata store.
+   * @returns {Promise<Array<{filename: string, title: string}>>}
+   */
+  async _listWalletsFromIndexedDb() {
+    if (typeof indexedDB === "undefined") return [];
+    return await new Promise((resolve) => {
+      const req = indexedDB.open("KaspaWalletDB", 2);
+      req.onerror = () => resolve([]);
+      req.onupgradeneeded = () => {
+        resolve([]);
+      };
+      req.onsuccess = () => {
+        try {
+          const db = req.result;
+          if (!db.objectStoreNames.contains("MetaDataStore")) {
+            resolve([]);
+            return;
+          }
+          const tx = db.transaction("MetaDataStore", "readonly");
+          const store = tx.objectStore("MetaDataStore");
+          const keysReq = store.getAllKeys();
+          keysReq.onerror = () => resolve([]);
+          keysReq.onsuccess = () => {
+            const keys = Array.isArray(keysReq.result) ? keysReq.result : [];
+            const wallets = keys.map((key) => String(key ?? "").trim()).filter((name) => name.length > 0).map((name) => ({ filename: name, title: name }));
+            resolve(wallets);
+          };
+        } catch {
+          resolve([]);
+        }
+      };
+    });
+  }
+  /**
+   * Send KAS to an address.
+   *
+   * @param {Object} options - Transaction options
+   * @param {string} options.toAddress - Recipient Kaspa address
+   * @param {string|number} options.amount - Amount in KAS (e.g., '1.5')
+   * @param {string} [options.payload] - Optional OP_RETURN message
+   * @param {number} [options.priorityFeeKas] - Priority fee in KAS
+   * @returns {Promise<Object>} Transaction result with txid
+   *
+   * @example
+   * await game.send({ toAddress: 'kaspa:qz...', amount: '2.5' });
+   */
+  async send(options = {}) {
+    this._ensureReady();
+    if (!options.toAddress || !options.amount) {
+      throw new Error("KKGameEngine: toAddress and amount are required");
+    }
+    return await this._adapter.send(options);
   }
   /**
    * Check if the engine has enough funds for gameplay.

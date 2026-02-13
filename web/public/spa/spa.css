@@ -981,10 +981,6 @@ body {
   right: 0.75rem;
 }
 
-.right-4 {
-  right: 1rem;
-}
-
 .top-0 {
   top: 0px;
 }
@@ -1003,10 +999,6 @@ body {
 
 .top-3 {
   top: 0.75rem;
-}
-
-.top-4 {
-  top: 1rem;
 }
 
 .z-10 {
@@ -1230,6 +1222,10 @@ body {
   height: 0.75rem;
 }
 
+.h-3\.5 {
+  height: 0.875rem;
+}
+
 .h-32 {
   height: 8rem;
 }
@@ -1332,6 +1328,10 @@ body {
 
 .w-3 {
   width: 0.75rem;
+}
+
+.w-3\.5 {
+  width: 0.875rem;
 }
 
 .w-4 {
@@ -1791,10 +1791,6 @@ body {
   background-color: hsl(var(--background) / 0.8);
 }
 
-.bg-background\/90 {
-  background-color: hsl(var(--background) / 0.9);
-}
-
 .bg-background\/95 {
   background-color: hsl(var(--background) / 0.95);
 }
@@ -2091,10 +2087,6 @@ body {
   --tw-gradient-stops: var(--tw-gradient-from), transparent var(--tw-gradient-via-position), var(--tw-gradient-to);
 }
 
-.to-amber-500 {
-  --tw-gradient-to: #f59e0b var(--tw-gradient-to-position);
-}
-
 .to-background {
   --tw-gradient-to: hsl(var(--background)) var(--tw-gradient-to-position);
 }
@@ -2113,10 +2105,6 @@ body {
 
 .to-kaspa-dark {
   --tw-gradient-to: #0a0a0f var(--tw-gradient-to-position);
-}
-
-.to-kaspa-primary {
-  --tw-gradient-to: #49eacb var(--tw-gradient-to-position);
 }
 
 .to-neon-cyan\/50 {
@@ -2218,11 +2206,6 @@ body {
   padding-right: 1rem;
 }
 
-.px-5 {
-  padding-left: 1.25rem;
-  padding-right: 1.25rem;
-}
-
 .px-6 {
   padding-left: 1.5rem;
   padding-right: 1.5rem;
@@ -2231,11 +2214,6 @@ body {
 .px-8 {
   padding-left: 2rem;
   padding-right: 2rem;
-}
-
-.py-1 {
-  padding-top: 0.25rem;
-  padding-bottom: 0.25rem;
 }
 
 .py-1\.5 {
@@ -2462,10 +2440,6 @@ body {
 
 .text-muted-foreground {
   color: hsl(var(--muted-foreground));
-}
-
-.text-muted-foreground\/60 {
-  color: hsl(var(--muted-foreground) / 0.6);
 }
 
 .text-neon-cyan {
@@ -2739,10 +2713,6 @@ body {
   border-color: hsl(var(--secondary) / 0.6);
 }
 
-.hover\:bg-background:hover {
-  background-color: hsl(var(--background));
-}
-
 .hover\:bg-muted\/20:hover {
   background-color: hsl(var(--muted) / 0.2);
 }
@@ -2856,6 +2826,10 @@ body {
 
   .sm\:justify-between {
     justify-content: space-between;
+  }
+
+  .sm\:p-6 {
+    padding: 1.5rem;
   }
 
   .sm\:px-6 {

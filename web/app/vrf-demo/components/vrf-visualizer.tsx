@@ -52,28 +52,8 @@ interface FoldingStep {
 async function ensurePortalConnected() {
   await kaspaPortal.init()
   if (!kaspaPortal.isReady) {
-    // Prefer a user-specified wRPC node URL to avoid Resolver/WASM class-mismatch issues.
-    // DAG Dasher stores these settings under `ks-node-settings`.
-    let rpcUrl: string | undefined
-    let networkId: string | undefined
-    try {
-      const raw = typeof window !== 'undefined' ? window.localStorage.getItem('ks-node-settings') : null
-      if (raw) {
-        const settings = JSON.parse(raw)
-        if (typeof settings?.rpcUrl === 'string' && settings.rpcUrl.trim()) {
-          rpcUrl = settings.rpcUrl.trim()
-        }
-        if (typeof settings?.networkId === 'string' && settings.networkId.trim()) {
-          networkId = settings.networkId.trim()
-        }
-      }
-    } catch {
-      // ignore settings parse errors
-    }
-
     await kaspaPortal.connect({
-      networkId: networkId || 'testnet-10',
-      rpcUrl,
+      networkId: 'testnet-10',
       startIntelligence: true,
     })
     console.log('connected')
