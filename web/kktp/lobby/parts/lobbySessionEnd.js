@@ -149,7 +149,7 @@ export async function endAllMemberDMSessions(ctx, reason = "lobby_closed") {
       await endDMSession(ctx, dmMailboxId, reason);
       // Wait for UTXO refresh between session ends (except for last)
       if (i < memberSessions.length - 1) {
-        await waitForUtxoRefresh(ctx, 1000, 2000);
+        await waitForUtxoRefresh(ctx);
       }
     } catch (err) {
       log.warn("KKTP Lobby: Failed to end DM session with member", {

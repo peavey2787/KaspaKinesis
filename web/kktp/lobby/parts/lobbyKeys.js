@@ -140,7 +140,7 @@ export async function rotateKey(ctx, reason = "Scheduled rotation") {
     const { pubSig, member } = membersToNotify[i];
 
     if (i > 0) {
-      await waitForUtxoRefresh(ctx, 1000, 3000);
+      await waitForUtxoRefresh(ctx);
     }
 
     try {

@@ -33,7 +33,7 @@ Unlike centralized games that rely on system time, DAG Dasher uses the Kaspa Blo
 ### Multiplayer
 - **Lobby System**: Create/join lobbies with join code sharing as a fall back
 - **Real-time Chat**: Secure in-lobby chat system
-- **Spectator Mode**: Watch games and tip players (not yet implemented)
+- **Spectator Mode**: Watch games and tip players (coming soon)
 - **Progress Tracking**: See opponent's progress/coins
 
 ### Technical

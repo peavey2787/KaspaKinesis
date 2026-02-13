@@ -80,7 +80,7 @@ export async function waitForJoinCode(ctx, sid, pubSig) {
     const timeout = setTimeout(() => {
       if (unsubscribeMatch) unsubscribeMatch();
       resolve(null);
-    }, 20000);
+    }, 5000);
 
     const handler = (match) => {
       log.debug("[LobbyDiscovery] Discovery match received:", match);
@@ -169,7 +169,7 @@ export async function resolveJoinCode(ctx, joinCode) {
         txId: truncate(matchTxId, 16),
       });
     },
-    maxSeconds: 10,
+    maxSeconds: 30,
   });
 
   if (!foundDiscovery) {

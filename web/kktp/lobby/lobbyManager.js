@@ -520,7 +520,7 @@ export class LobbyManager {
       log.warn("KKTP Lobby: Failed to broadcast close", err.message);
     }
 
-    await waitForUtxoRefresh(this._ctx, 1500, 3000);
+    await waitForUtxoRefresh(this._ctx);
 
     // Emit event before cleanup
     this._ctx.callbacks.onLobbyClose?.(reason);

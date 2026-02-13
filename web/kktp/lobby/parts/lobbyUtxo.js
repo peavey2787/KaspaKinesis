@@ -17,10 +17,14 @@ const log = Logger.create(LogModule.lobby.parts.lobbyUtxo);
  * This prevents "Insufficient funds" errors from UTXO race conditions
  * when sending multiple transactions in quick succession.
  * @param {import("./lobbyContext.js").LobbyContext} ctx
- * @param {number} [delayMs=1500] - Initial delay to wait
- * @param {number} [maxWaitMs=5000] - Maximum total wait time
+ * @param {number} [delayMs=500 ] - Initial delay to wait
+ * @param {number} [maxWaitMs=3000] - Maximum total wait time
  */
-export async function waitForUtxoRefresh(ctx, delayMs = 1500, maxWaitMs = 5000) {
+export async function waitForUtxoRefresh(
+  ctx,
+  delayMs = 500,
+  maxWaitMs = 3000,
+) {
   if (!ctx.adapter || typeof ctx.adapter.getBalance !== "function") {
     log.warn("KKTP Lobby: No adapter.getBalance available for UTXO refresh");
     return;
@@ -102,15 +106,19 @@ export async function sendWithRetry(ctx, mailboxId, message, maxRetries = 3) {
       });
 
       if (attempt < maxRetries) {
-        // Exponential backoff: 1s, 2s, 4s
-        const delay = Math.pow(2, attempt - 1) * 1000;
-        log.info("KKTP Lobby: Retrying in", { delayMs: delay });
+        const RETRY_DELAY_MS = 500;
+        log.info("KKTP Lobby: Retrying in", {
+          delayMs: RETRY_DELAY_MS,
+          attempt,
+          maxRetries,
+        });
 
         // Wait for UTXO refresh before retry if it's a UTXO error
         if (utxoError) {
-          await waitForUtxoRefresh(ctx, delay, delay + 2000);
+          // Use the fixed delay for the min/max wait window
+          await waitForUtxoRefresh(ctx, RETRY_DELAY_MS);
         } else {
-          await new Promise((resolve) => setTimeout(resolve, delay));
+          await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
         }
       }
     }
