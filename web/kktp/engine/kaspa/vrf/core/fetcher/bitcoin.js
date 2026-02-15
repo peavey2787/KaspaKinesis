@@ -7,8 +7,11 @@ import { getBtcBlockCache, setBtcBlockCache } from "./cache.js";
 import { logInfo, logError } from "../logs/logger.js";
 
 // --- Constants ---
-const PROXY = "https://api.allorigins.win/raw?url=";
-const API_URL = "https://mempool.space/api/v1/blocks";
+// Use Next.js API proxy (no CORS, no third-party rate limits)
+const API_URL =
+  typeof window !== "undefined"
+    ? `${window.location.origin}/api/proxy/btc-blocks`
+    : "https://mempool.space/api/v1/blocks";
 
 // State variable for throttling
 let lastBtcApiCall = 0;
@@ -58,14 +61,14 @@ export async function getBitcoinBlocks(n = BTC_BLOCK_COUNT) {
     try {
       // Set throttle timestamp before the call to prevent double-firing
       lastBtcApiCall = Date.now();
-      logInfo(`Requesting BTC blocks via Proxy (attempt ${attempt}/${MAX_RETRIES})...`);
+      logInfo(`Requesting BTC blocks (attempt ${attempt}/${MAX_RETRIES})...`);
 
-      // 3. The Working "One-Shot" Fetch
-      const response = await fetch(`${PROXY}${encodeURIComponent(API_URL)}`);
+      // 3. Fetch via Next.js API proxy (server-side, no CORS)
+      const response = await fetch(API_URL);
 
       if (!response.ok)
         throw new Error(
-          `Proxy/API Error: ${response.status} ${response.statusText}`,
+          `API Error: ${response.status} ${response.statusText}`,
         );
 
       const latestBatch = await response.json();

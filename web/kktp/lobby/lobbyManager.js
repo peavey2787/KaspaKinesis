@@ -520,7 +520,7 @@ export class LobbyManager {
       log.warn("KKTP Lobby: Failed to broadcast close", err.message);
     }
 
-    await waitForUtxoRefresh(this._ctx);
+    await waitForUtxoRefresh(this._ctx, { waitForUtxos: true });
 
     // Emit event before cleanup
     this._ctx.callbacks.onLobbyClose?.(reason);
@@ -579,7 +579,7 @@ export class LobbyManager {
         throw new Error("Failed to get identity from response anchor");
       }
 
-      await waitForUtxoRefresh(this._ctx);
+      await waitForUtxoRefresh(this._ctx, { waitForUtxos: true });
 
       // Build join request
       const joinRequest = {
@@ -763,12 +763,13 @@ export class LobbyManager {
       reason,
     });
 
-    // Notify host via DM
+    // Notify host via DM (must include pubSig so host can remove from roster)
     if (hostDmMailboxId) {
       const leaveMsg = {
         type: "lobby_leave",
         version: LOBBY_VERSION,
         lobbyId: lobby.lobbyId,
+        pubSig: lobby.myPubSig,
         reason,
         timestamp: Date.now(),
       };

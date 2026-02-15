@@ -22942,24 +22942,37 @@ var Logger = {
 
 // kktp/engine/kaspa/transport/kaspa_client.js
 var log = Logger.create(LogModule.transport.kaspaClient);
+var MAX_ATTEMPTS = 5;
+var CONNECT_TIMEOUT_MS = 5e3;
+var CLEANUP_TIMEOUT_MS = 2e3;
+var RETRY_DELAY_MS = 300;
+var POLL_FALLBACK_MS = 2e3;
 var client = null;
 var currentRpcUrl = null;
 var currentNetworkId = null;
+async function forceCleanup(c) {
+  if (!c) return;
+  try {
+    await Promise.race([
+      c.disconnect(),
+      new Promise((resolve) => setTimeout(resolve, CLEANUP_TIMEOUT_MS))
+    ]);
+  } catch (_) {
+  }
+  try {
+    if (typeof c.free === "function") c.free();
+  } catch (_) {
+  }
+}
+__name(forceCleanup, "forceCleanup");
 async function connect({
   rpcUrl,
   networkId = "testnet-10",
-  onDisconnect
+  onDisconnect,
+  onRetry
 } = {}) {
-  if (client) {
-    try {
-      await client.disconnect();
-      client.free();
-      client = null;
-    } catch (e) {
-      log.warn("Cleanup error:", e);
-    }
-    client = null;
-  }
+  await forceCleanup(client);
+  client = null;
   currentRpcUrl = rpcUrl;
   currentNetworkId = networkId;
   const options = {
@@ -22967,39 +22980,63 @@ async function connect({
     resolver: rpcUrl ? void 0 : new Resolver(),
     url: rpcUrl || void 0
   };
-  client = new RpcClient(options);
-  const connectOptions = {
+  const isDirect = Boolean(rpcUrl);
+  const connectOptions = isDirect ? {
     blockAsyncConnect: true,
-    // block until actually connected
+    strategy: ConnectStrategy.Fallback,
+    timeoutDuration: CONNECT_TIMEOUT_MS
+  } : {
+    blockAsyncConnect: true,
     strategy: ConnectStrategy.Retry,
-    // try nodes, don't persist-loop forever
     retryInterval: 1e3,
-    timeoutDuration: 5e3
-    // give up after 5s
+    timeoutDuration: CONNECT_TIMEOUT_MS
   };
-  try {
-    await client.connect(connectOptions);
-  } catch (err) {
-    log.warn("Connect error (blockAsync):", err);
-  }
-  if (!client.isConnected) {
-    const pollEnd = Date.now() + 5e3;
-    while (!client.isConnected && Date.now() < pollEnd) {
-      await new Promise((r) => setTimeout(r, 200));
-    }
-  }
-  if (!client.isConnected) {
-    log.error("Could not connect to any Kaspa node within timeout");
+  let lastError = null;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    client = new RpcClient(options);
     try {
-      await client.disconnect();
-    } catch (_) {
+      await Promise.race([
+        client.connect(connectOptions),
+        new Promise(
+          (_, reject) => setTimeout(
+            () => reject(new Error("Connect timeout (5s)")),
+            CONNECT_TIMEOUT_MS
+          )
+        )
+      ]);
+    } catch (err) {
+      lastError = err;
+      log.warn(
+        `Connect attempt ${attempt}/${MAX_ATTEMPTS} failed:`,
+        err?.message || err
+      );
+      if (typeof onRetry === "function") {
+        try {
+          onRetry(attempt, MAX_ATTEMPTS, err);
+        } catch (_) {
+        }
+      }
     }
-    try {
-      client.free();
-    } catch (_) {
+    if (client && !client.isConnected && !isDirect) {
+      const pollEnd = Date.now() + POLL_FALLBACK_MS;
+      while (client && !client.isConnected && Date.now() < pollEnd) {
+        await new Promise((r) => setTimeout(r, 150));
+      }
     }
+    if (client?.isConnected) {
+      break;
+    }
+    lastError = lastError ?? new Error("Connection not established");
+    await forceCleanup(client);
     client = null;
-    throw new Error("Kaspa node connection timeout");
+    if (attempt < MAX_ATTEMPTS) {
+      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+    } else {
+      const target = rpcUrl ? rpcUrl : "public resolver";
+      throw new Error(
+        `Failed to connect to Kaspa (${target}) after ${MAX_ATTEMPTS} attempts: ${lastError?.message || lastError}`
+      );
+    }
   }
   if (client && typeof client.on === "function") {
     client.on("disconnect", async () => {
@@ -23544,11 +23581,11 @@ async function buildPendingTransaction({
     const e = entries[0];
     const isWasmObject = e.__wbg_ptr !== void 0;
     const hasEntryGetter = typeof e.entry === "object" || typeof Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e) || {}, "entry")?.get === "function";
-    let entryAmount, entryOutpoint, entryAddress;
+    let entryAmount2, entryOutpoint, entryAddress;
     try {
-      entryAmount = e.amount;
+      entryAmount2 = e.amount;
     } catch {
-      entryAmount = "error";
+      entryAmount2 = "error";
     }
     try {
       const op = e.outpoint;
@@ -23566,7 +23603,7 @@ async function buildPendingTransaction({
       hasEntryGetter,
       hasOutpoint: typeof e.outpoint !== "undefined",
       protoName: e?.constructor?.name,
-      amount: entryAmount,
+      amount: entryAmount2,
       outpoint: entryOutpoint,
       address: entryAddress?.slice(0, 30)
     });
@@ -28576,8 +28613,7 @@ function setQrngCache(provider, length, result) {
 __name(setQrngCache, "setQrngCache");
 
 // kktp/engine/kaspa/vrf/core/fetcher/bitcoin.js
-var PROXY = "https://api.allorigins.win/raw?url=";
-var API_URL = "https://mempool.space/api/v1/blocks";
+var API_URL = typeof window !== "undefined" ? `${window.location.origin}/api/proxy/btc-blocks` : "https://mempool.space/api/v1/blocks";
 var lastBtcApiCall = 0;
 async function getBitcoinBlocks(n = BTC_BLOCK_COUNT) {
   if (!Number.isInteger(n) || n <= 0)
@@ -28605,11 +28641,11 @@ async function getBitcoinBlocks(n = BTC_BLOCK_COUNT) {
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
       lastBtcApiCall = Date.now();
-      logInfo(`Requesting BTC blocks via Proxy (attempt ${attempt}/${MAX_RETRIES})...`);
-      const response = await fetch(`${PROXY}${encodeURIComponent(API_URL)}`);
+      logInfo(`Requesting BTC blocks (attempt ${attempt}/${MAX_RETRIES})...`);
+      const response = await fetch(API_URL);
       if (!response.ok)
         throw new Error(
-          `Proxy/API Error: ${response.status} ${response.statusText}`
+          `API Error: ${response.status} ${response.statusText}`
         );
       const latestBatch = await response.json();
       if (!Array.isArray(latestBatch) || latestBatch.length === 0)
@@ -37042,7 +37078,7 @@ __name(verifyDaaScores, "verifyDaaScores");
 
 // kktp/audit/cheating/entropy.js
 init_constants();
-var PROXY2 = "https://api.allorigins.win/raw?url=";
+var PROXY = "https://api.allorigins.win/raw?url=";
 var NIST_PULSE_BASE_URL = "https://beacon.nist.gov/beacon/2.0/chain/1/pulse/";
 var BTC_BLOCK_BASE_URL = "https://mempool.space/api/block/";
 async function verifyEntropySources({
@@ -37148,7 +37184,7 @@ async function verifyNistPulse(pulseIndex, outputHash, signature) {
 __name(verifyNistPulse, "verifyNistPulse");
 async function verifyBtcHash(hash) {
   try {
-    const url = `${PROXY2}${encodeURIComponent(`${BTC_BLOCK_BASE_URL}${normalizeHex(hash)}`)}`;
+    const url = `${PROXY}${encodeURIComponent(`${BTC_BLOCK_BASE_URL}${normalizeHex(hash)}`)}`;
     const response = await fetch(url);
     if (!response.ok) return { ok: false };
     const data = await response.json();
@@ -41271,230 +41307,300 @@ var _LobbyCodec = class _LobbyCodec {
 __name(_LobbyCodec, "LobbyCodec");
 var LobbyCodec = _LobbyCodec;
 
-// kktp/lobby/lobbyMessageHandler.js
-var log24 = Logger.create(LogModule.lobby.lobbyMessageHandler);
-var LOBBY_MESSAGE_TYPES = {
-  JOIN_REQUEST: "lobby_join_request",
-  JOIN_RESPONSE: "lobby_join_response",
-  MEMBER_EVENT: "lobby_member_event",
-  KEY_ROTATION: "key_rotation",
-  LOBBY_LEAVE: "lobby_leave",
-  LOBBY_KICKED: "lobby_kicked",
-  LOBBY_CLOSE: "lobby_close",
-  GROUP_MESSAGE: "group_message"
+// kktp/lobby/parts/lobbyContext.js
+var log24 = Logger.create(LogModule.lobby.parts.lobbyContext);
+var LOBBY_STATES = {
+  IDLE: "IDLE",
+  HOSTING: "HOSTING",
+  JOINING: "JOINING",
+  MEMBER: "MEMBER",
+  CLOSED: "CLOSED"
 };
-var _LobbyMessageHandler = class _LobbyMessageHandler {
-  /**
-   * @param {import('./lobbyManager.js').LobbyManager} lobbyManager
-   */
-  constructor(lobbyManager) {
-    this.lobbyManager = lobbyManager;
+var MEMBER_ROLES = {
+  HOST: "host",
+  MEMBER: "member"
+};
+var LOBBY_VERSION = 1;
+var LOBBY_DISCOVERY_PREFIX = "KKTP:ANCHOR:";
+var DEFAULT_CONFIG = {
+  maxMembers: 16,
+  keyRotationMs: 10 * 60 * 1e3,
+  // 10 minutes
+  autoAcceptJoins: true,
+  maxHistorySize: 1e3,
+  dmBufferTtlMs: 3e4,
+  dmBufferMaxPerMailbox: 5,
+  dmBufferCleanupIntervalMs: 1e4,
+  futureBufferMaxSize: 20,
+  futureBufferTtlMs: 6e4
+};
+function createDefaultCallbacks() {
+  return {
+    onMemberJoin: null,
+    onMemberLeave: null,
+    onGroupMessage: null,
+    onKeyRotation: null,
+    onLobbyClose: null,
+    onStateChange: null,
+    onJoinRequest: null
+  };
+}
+__name(createDefaultCallbacks, "createDefaultCallbacks");
+function createDefaultKeyVault() {
+  return {
+    current: null,
+    previous: null
+  };
+}
+__name(createDefaultKeyVault, "createDefaultKeyVault");
+function createLobbyContext(sessionManager, options = {}) {
+  const config = {
+    ...DEFAULT_CONFIG,
+    maxMembers: options.maxMembers ?? DEFAULT_CONFIG.maxMembers,
+    keyRotationMs: options.keyRotationMs ?? DEFAULT_CONFIG.keyRotationMs,
+    autoAcceptJoins: options.autoAcceptJoins ?? DEFAULT_CONFIG.autoAcceptJoins
+  };
+  return {
+    // Core dependencies
+    sm: sessionManager,
+    adapter: sessionManager?.adapter ?? null,
+    // State
+    state: LOBBY_STATES.IDLE,
+    lobby: null,
+    // Key management
+    keyVault: createDefaultKeyVault(),
+    // Subscriptions
+    subscriptions: /* @__PURE__ */ new Set(),
+    // Message handling
+    messageHistory: [],
+    futureMessageBuffer: [],
+    // DM buffer for race conditions
+    dmBuffer: /* @__PURE__ */ new Map(),
+    dmBufferCleanupTimer: null,
+    // Join management
+    pendingJoins: /* @__PURE__ */ new Map(),
+    joinRequestQueue: [],
+    isProcessingJoinQueue: false,
+    pendingJoin: null,
+    pendingJoinDmMailboxId: null,
+    hostDmMailboxId: null,
+    // Timers
+    keyRotationTimer: null,
+    // Configuration
+    config,
+    // Callbacks
+    callbacks: createDefaultCallbacks()
+  };
+}
+__name(createLobbyContext, "createLobbyContext");
+function resetLobbyContext(ctx) {
+  if (ctx.keyRotationTimer) {
+    clearInterval(ctx.keyRotationTimer);
+    ctx.keyRotationTimer = null;
   }
-  /**
-   * Process an incoming DM message that may be lobby-related
-   * @param {string} dmMailboxId - The DM mailbox ID
-   * @param {string} plaintextJson - The decrypted message content
-   * @returns {boolean} - True if message was handled as lobby message
-   */
-  processDMMessage(dmMailboxId, plaintextJson) {
-    let msg;
-    try {
-      msg = JSON.parse(plaintextJson);
-    } catch {
-      return false;
-    }
-    if (!msg || typeof msg.type !== "string") {
-      return false;
-    }
-    log24.info("LobbyMessageHandler: Processing DM message", {
-      dmMailboxId: dmMailboxId?.slice(0, 16),
-      msgType: msg.type,
-      lobbyState: this.lobbyManager?.state,
-      isHost: this.lobbyManager?.isHost ?? false
+  if (ctx.dmBufferCleanupTimer) {
+    clearInterval(ctx.dmBufferCleanupTimer);
+    ctx.dmBufferCleanupTimer = null;
+  }
+  ctx.state = LOBBY_STATES.IDLE;
+  ctx.lobby = null;
+  ctx.keyVault = createDefaultKeyVault();
+  ctx.subscriptions.clear();
+  ctx.messageHistory = [];
+  ctx.futureMessageBuffer = [];
+  ctx.dmBuffer.clear();
+  ctx.pendingJoins.clear();
+  ctx.joinRequestQueue = [];
+  ctx.isProcessingJoinQueue = false;
+  ctx.pendingJoin = null;
+  ctx.pendingJoinDmMailboxId = null;
+  ctx.hostDmMailboxId = null;
+}
+__name(resetLobbyContext, "resetLobbyContext");
+
+// kktp/lobby/parts/lobbyUtils.js
+import { blake2b as blake2b3 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
+function uint8ToHex(bytes) {
+  return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+__name(uint8ToHex, "uint8ToHex");
+function hexToUint8(hex) {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < hex.length; i += 2) {
+    bytes[i / 2] = parseInt(hex.substring(i, i + 2), 16);
+  }
+  return bytes;
+}
+__name(hexToUint8, "hexToUint8");
+async function generateGroupKey() {
+  return crypto.getRandomValues(new Uint8Array(32));
+}
+__name(generateGroupKey, "generateGroupKey");
+function deriveGroupMailboxId(lobbyId) {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(`KKTP:GROUP:MAILBOX:${lobbyId}`);
+  const hash = blake2b3(data, { dkLen: 32 });
+  return uint8ToHex(hash);
+}
+__name(deriveGroupMailboxId, "deriveGroupMailboxId");
+function computeStateRoot(lobby) {
+  const members = Array.from(lobby.members.keys()).sort();
+  const data = JSON.stringify({
+    lobbyId: lobby.lobbyId,
+    keyVersion: lobby.keyVersion,
+    members
+  });
+  const encoder = new TextEncoder();
+  const hash = blake2b3(encoder.encode(data), { dkLen: 32 });
+  return uint8ToHex(hash);
+}
+__name(computeStateRoot, "computeStateRoot");
+function exportGroupKey(groupKey) {
+  return uint8ToHex(groupKey);
+}
+__name(exportGroupKey, "exportGroupKey");
+function truncate(str, len = 16) {
+  if (!str) return "";
+  return str.slice(0, len);
+}
+__name(truncate, "truncate");
+
+// kktp/lobby/parts/lobbyUtxo.js
+var log25 = Logger.create(LogModule.lobby.parts.lobbyUtxo);
+var MIN_SPENDABLE_SOMPI = 101000000n;
+var DEFAULT_MAX_WAIT_MS = 2e3;
+var SHORT_WAIT_MS = 300;
+var POLL_INTERVAL_MS = 300;
+function entryAmount(entry) {
+  if (!entry) return 0n;
+  const raw = entry?.amount ?? entry?.entry?.amount ?? entry?.utxoEntry?.amount ?? entry?.entry?.utxoEntry?.amount;
+  if (raw == null) return 0n;
+  try {
+    return typeof raw === "bigint" ? raw : BigInt(raw);
+  } catch {
+    return 0n;
+  }
+}
+__name(entryAmount, "entryAmount");
+async function getSpendableUtxoCount(ctx) {
+  if (!ctx.adapter?.getUtxos || !ctx.adapter?.getAddress) return 0;
+  try {
+    const addr = await ctx.adapter.getAddress();
+    if (!addr) return 0;
+    const entries = await ctx.adapter.getUtxos(addr, {
+      useCache: false,
+      excludeSpent: true
     });
-    switch (msg.type) {
-      case LOBBY_MESSAGE_TYPES.JOIN_REQUEST:
-        log24.info("LobbyMessageHandler: Routing JOIN_REQUEST", {
-          pubSig: msg.pubSig?.slice(0, 16),
-          displayName: msg.displayName,
-          lobbyId: msg.lobbyId?.slice(0, 16)
-        });
-        this._handleJoinRequest(dmMailboxId, msg);
-        return true;
-      case LOBBY_MESSAGE_TYPES.JOIN_RESPONSE:
-        log24.info("LobbyMessageHandler: Routing JOIN_RESPONSE", {
-          accepted: msg.accepted,
-          reason: msg.reason,
-          hasGroupKey: !!msg.groupKey,
-          keyVersion: msg.keyVersion,
-          memberCount: msg.members?.length
-        });
-        this._handleJoinResponse(dmMailboxId, msg);
-        return true;
-      case LOBBY_MESSAGE_TYPES.MEMBER_EVENT:
-        log24.info("LobbyMessageHandler: Routing MEMBER_EVENT", {
-          eventType: msg.eventType,
-          pubSig: msg.pubSig?.slice(0, 16)
-        });
-        this._handleMemberEvent(msg);
-        return true;
-      case LOBBY_MESSAGE_TYPES.KEY_ROTATION:
-        log24.info("LobbyMessageHandler: Routing KEY_ROTATION", {
-          keyVersion: msg.keyVersion,
-          reason: msg.reason
-        });
-        this._handleKeyRotation(msg);
-        return true;
-      case LOBBY_MESSAGE_TYPES.LOBBY_LEAVE:
-        log24.info("LobbyMessageHandler: Routing LOBBY_LEAVE", {
-          pubSig: msg.pubSig?.slice(0, 16),
-          reason: msg.reason
-        });
-        this._handleMemberLeave(dmMailboxId, msg);
-        return true;
-      case LOBBY_MESSAGE_TYPES.LOBBY_KICKED:
-        log24.info("LobbyMessageHandler: Routing LOBBY_KICKED", {
-          reason: msg.reason
-        });
-        this._handleKicked(msg);
-        return true;
-      case LOBBY_MESSAGE_TYPES.LOBBY_CLOSE:
-        log24.info("LobbyMessageHandler: Routing LOBBY_CLOSE", {
-          reason: msg.reason
-        });
-        this._handleLobbyClose(msg);
-        return true;
-      default:
-        log24.debug("LobbyMessageHandler: Unrecognized lobby message type", {
-          type: msg.type
-        });
-        return false;
-    }
+    const list = Array.isArray(entries) ? entries : entries?.entries ?? [];
+    return list.filter((e) => entryAmount(e) >= MIN_SPENDABLE_SOMPI).length;
+  } catch (err) {
+    log25.debug("KKTP Lobby: getSpendableUtxoCount failed", err?.message);
+    return 0;
   }
-  /**
-   * Process an incoming group message from the DAG
-   * Handles both encrypted chat messages and unencrypted control messages.
-   * @param {string} groupMailboxId - The group mailbox ID
-   * @param {Object} payload - The group message object (encrypted or control)
-   * @returns {boolean} - True if message was handled
-   */
-  async processGroupMessage(groupMailboxId, payload) {
-    if (!this.lobbyManager.lobby) {
-      return false;
+}
+__name(getSpendableUtxoCount, "getSpendableUtxoCount");
+async function waitForUtxoRefresh(ctx, options = {}) {
+  const {
+    waitForUtxos = true,
+    delayMs = 300,
+    maxWaitMs = DEFAULT_MAX_WAIT_MS
+  } = typeof options === "number" ? { delayMs: options, maxWaitMs: 3e3 } : options;
+  if (!ctx.adapter || typeof ctx.adapter.getBalance !== "function") {
+    log25.warn("KKTP Lobby: No adapter.getBalance available for UTXO refresh");
+    return;
+  }
+  const spendableCount = await getSpendableUtxoCount(ctx);
+  if (spendableCount >= 2) {
+    log25.debug("KKTP Lobby: UTXO refresh short path", {
+      spendableCount,
+      waitMs: SHORT_WAIT_MS
+    });
+    await new Promise((r) => setTimeout(r, SHORT_WAIT_MS));
+    return;
+  }
+  if (!waitForUtxos) {
+    await new Promise((r) => setTimeout(r, SHORT_WAIT_MS));
+    return;
+  }
+  log25.info("KKTP Lobby: Waiting for UTXO refresh...", {
+    spendableCount,
+    maxWaitMs
+  });
+  const startTime = Date.now();
+  await new Promise((resolve) => setTimeout(resolve, delayMs));
+  const maxAttempts = Math.max(1, Math.ceil((maxWaitMs - delayMs) / POLL_INTERVAL_MS));
+  for (let attempts = 0; attempts < maxAttempts && Date.now() - startTime < maxWaitMs; attempts++) {
+    try {
+      const balance = await ctx.adapter.getBalance();
+      if (balance && balance > 0n) {
+        log25.info("KKTP Lobby: UTXO refresh complete", {
+          balance: balance.toString(),
+          waitedMs: Date.now() - startTime
+        });
+        return;
+      }
+    } catch (err) {
+      log25.debug("KKTP Lobby: Balance check during UTXO wait", err.message);
     }
-    if (groupMailboxId !== this.lobbyManager.lobby.groupMailboxId) {
-      return false;
-    }
-    if (payload && typeof payload.type === "string") {
-      switch (payload.type) {
-        case LOBBY_MESSAGE_TYPES.LOBBY_CLOSE:
-          log24.info("LobbyMessageHandler: Received LOBBY_CLOSE via group mailbox", {
-            lobbyId: payload.lobbyId?.slice(0, 16),
-            reason: payload.reason
-          });
-          await this._handleLobbyClose(payload);
-          return true;
-        case LOBBY_MESSAGE_TYPES.LOBBY_KICKED:
-          log24.info("LobbyMessageHandler: Received LOBBY_KICKED via group mailbox", {
-            reason: payload.reason
-          });
-          await this._handleKicked(payload);
-          return true;
-        default:
-          break;
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+  }
+  log25.warn("KKTP Lobby: UTXO refresh timeout, proceeding anyway", {
+    waitedMs: Date.now() - startTime
+  });
+}
+__name(waitForUtxoRefresh, "waitForUtxoRefresh");
+function isUtxoError(err) {
+  const message = err?.message || "";
+  return message.includes("Insufficient funds") || message.includes("UTXO") || message.includes("no spendable");
+}
+__name(isUtxoError, "isUtxoError");
+function isAlreadySpentError(err) {
+  const m = (err?.message || "").toLowerCase();
+  return m.includes("already spent") || /utxo.*spent|spent.*utxo/.test(m);
+}
+__name(isAlreadySpentError, "isAlreadySpentError");
+async function sendWithRetry(ctx, mailboxId, message, maxRetries = 3) {
+  let lastError;
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      log25.info("KKTP Lobby: Send attempt", {
+        attempt,
+        maxRetries,
+        mailboxId: truncate(mailboxId)
+      });
+      await ctx.sm.sendMessage(mailboxId, message);
+      return;
+    } catch (err) {
+      lastError = err;
+      const utxoError = isUtxoError(err);
+      const needsFullRefresh = utxoError && isAlreadySpentError(err);
+      log25.warn("KKTP Lobby: Send attempt failed", {
+        attempt,
+        maxRetries,
+        error: err.message,
+        isUtxoError: utxoError,
+        needsFullRefresh
+      });
+      if (attempt < maxRetries) {
+        const delayMs = 300;
+        log25.info("KKTP Lobby: Retrying in", {
+          delayMs: needsFullRefresh ? "waitForUtxos" : delayMs,
+          attempt,
+          maxRetries
+        });
+        if (needsFullRefresh) {
+          await waitForUtxoRefresh(ctx, { waitForUtxos: true });
+        } else if (utxoError) {
+          await new Promise((r) => setTimeout(r, 500));
+        } else {
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
       }
     }
-    await this.lobbyManager.processGroupMessage(payload);
-    return true;
   }
-  /**
-   * Check if a raw payload is a group message for our lobby
-   * @param {string} rawPayload - Raw KKTP payload
-   * @returns {{ isGroup: boolean, groupMailboxId?: string, encrypted?: Object }}
-   */
-  parseGroupPayload(rawPayload) {
-    if (!rawPayload.startsWith("KKTP:GROUP:")) {
-      return { isGroup: false };
-    }
-    const parts = rawPayload.split(":");
-    if (parts.length < 4) {
-      return { isGroup: false };
-    }
-    const groupMailboxId = parts[2];
-    const jsonStr = parts.slice(3).join(":");
-    try {
-      const encrypted = JSON.parse(jsonStr);
-      return { isGroup: true, groupMailboxId, encrypted };
-    } catch {
-      return { isGroup: false };
-    }
-  }
-  // ─────────────────────────────────────────────────────────────
-  // Private Handlers
-  // ─────────────────────────────────────────────────────────────
-  async _handleJoinRequest(dmMailboxId, msg) {
-    try {
-      await this.lobbyManager.handleJoinRequest(dmMailboxId, msg);
-    } catch (err) {
-      log24.error("LobbyMessageHandler: Failed to handle join request", err);
-    }
-  }
-  async _handleJoinResponse(dmMailboxId, msg) {
-    try {
-      await this.lobbyManager.handleJoinResponse(dmMailboxId, msg);
-    } catch (err) {
-      log24.error("LobbyMessageHandler: Failed to handle join response", err);
-    }
-  }
-  _handleMemberEvent(msg) {
-    try {
-      this.lobbyManager.handleMemberEvent(msg);
-    } catch (err) {
-      log24.error("LobbyMessageHandler: Failed to handle member event", err);
-    }
-  }
-  _handleKeyRotation(msg) {
-    try {
-      this.lobbyManager.handleKeyRotation(msg);
-    } catch (err) {
-      log24.error("LobbyMessageHandler: Failed to handle key rotation", err);
-    }
-  }
-  async _handleMemberLeave(dmMailboxId, msg) {
-    if (!this.lobbyManager.isHost) return;
-    const { pubSig, reason } = msg;
-    if (!pubSig) return;
-    const member = this.lobbyManager.lobby?.members.get(pubSig);
-    if (!member) return;
-    this.lobbyManager.lobby.members.delete(pubSig);
-    try {
-      await this.lobbyManager._broadcastMemberEvent("leave", { pubSig, reason });
-    } catch (err) {
-      log24.warn("LobbyMessageHandler: Failed to broadcast member leave", err);
-    }
-    this.lobbyManager._onMemberLeave?.(pubSig, reason || "Left voluntarily");
-    log24.info("LobbyMessageHandler: Member left", {
-      pubSig: pubSig.slice(0, 16),
-      reason
-    });
-  }
-  async _handleKicked(msg) {
-    try {
-      await this.lobbyManager.handleKicked(msg);
-    } catch (err) {
-      log24.error("LobbyMessageHandler: Failed to handle kicked", err);
-    }
-  }
-  async _handleLobbyClose(msg) {
-    try {
-      await this.lobbyManager.handleLobbyClose(msg);
-    } catch (err) {
-      log24.error("LobbyMessageHandler: Failed to handle lobby close", err);
-    }
-  }
-};
-__name(_LobbyMessageHandler, "LobbyMessageHandler");
-var LobbyMessageHandler = _LobbyMessageHandler;
+  throw lastError;
+}
+__name(sendWithRetry, "sendWithRetry");
 
 // kktp/lobby/lobbySchemas.js
 var _LobbyValidationError = class _LobbyValidationError extends Error {
@@ -41652,187 +41758,405 @@ function validateMemberEvent(event) {
 }
 __name(validateMemberEvent, "validateMemberEvent");
 
-// kktp/lobby/parts/lobbyContext.js
-var log25 = Logger.create(LogModule.lobby.parts.lobbyContext);
-var LOBBY_STATES = {
-  IDLE: "IDLE",
-  HOSTING: "HOSTING",
-  JOINING: "JOINING",
-  MEMBER: "MEMBER",
-  CLOSED: "CLOSED"
-};
-var MEMBER_ROLES = {
-  HOST: "host",
-  MEMBER: "member"
-};
-var LOBBY_VERSION = 1;
-var LOBBY_DISCOVERY_PREFIX = "KKTP:ANCHOR:";
-var DEFAULT_CONFIG = {
-  maxMembers: 16,
-  keyRotationMs: 10 * 60 * 1e3,
-  // 10 minutes
-  autoAcceptJoins: true,
-  maxHistorySize: 1e3,
-  dmBufferTtlMs: 3e4,
-  dmBufferMaxPerMailbox: 5,
-  dmBufferCleanupIntervalMs: 1e4,
-  futureBufferMaxSize: 20,
-  futureBufferTtlMs: 6e4
-};
-function createDefaultCallbacks() {
+// kktp/lobby/parts/lobbyRoster.js
+var log26 = Logger.create(LogModule.lobby.parts.lobbyRoster);
+function addMember(ctx, member) {
+  ctx.lobby.members.set(member.pubSig, member);
+}
+__name(addMember, "addMember");
+function removeMember(ctx, pubSig) {
+  ctx.lobby.members.delete(pubSig);
+}
+__name(removeMember, "removeMember");
+function isMember(ctx, pubSig) {
+  return ctx.lobby?.members?.has(pubSig) ?? false;
+}
+__name(isMember, "isMember");
+function isLobbyFull(ctx) {
+  if (!ctx.lobby) return true;
+  return ctx.lobby.members.size >= ctx.lobby.maxMembers;
+}
+__name(isLobbyFull, "isLobbyFull");
+function exportMemberList(ctx) {
+  if (!ctx.lobby?.members) return [];
+  return Array.from(ctx.lobby.members.values()).map((m) => ({
+    pubSig: m.pubSig,
+    displayName: m.displayName,
+    role: m.role,
+    joinedAt: m.joinedAt
+  }));
+}
+__name(exportMemberList, "exportMemberList");
+function createMember(pubSig, displayName, role, dmMailboxId = null) {
   return {
-    onMemberJoin: null,
-    onMemberLeave: null,
-    onGroupMessage: null,
-    onKeyRotation: null,
-    onLobbyClose: null,
-    onStateChange: null,
-    onJoinRequest: null
+    pubSig,
+    displayName: displayName || `Peer ${pubSig.slice(0, 8)}`,
+    role,
+    joinedAt: Date.now(),
+    dmMailboxId
   };
 }
-__name(createDefaultCallbacks, "createDefaultCallbacks");
-function createDefaultKeyVault() {
-  return {
-    current: null,
-    previous: null
+__name(createMember, "createMember");
+async function broadcastMemberEvent(ctx, eventType, member) {
+  if (!ctx.lobby || ctx.state !== LOBBY_STATES.HOSTING) return;
+  const event = {
+    type: "lobby_member_event",
+    version: LOBBY_VERSION,
+    lobbyId: ctx.lobby.lobbyId,
+    eventType,
+    pubSig: member.pubSig,
+    displayName: member.displayName,
+    role: member.role,
+    joinedAt: member.joinedAt,
+    reason: member.reason,
+    timestamp: Date.now()
   };
-}
-__name(createDefaultKeyVault, "createDefaultKeyVault");
-function createLobbyContext(sessionManager, options = {}) {
-  const config = {
-    ...DEFAULT_CONFIG,
-    maxMembers: options.maxMembers ?? DEFAULT_CONFIG.maxMembers,
-    keyRotationMs: options.keyRotationMs ?? DEFAULT_CONFIG.keyRotationMs,
-    autoAcceptJoins: options.autoAcceptJoins ?? DEFAULT_CONFIG.autoAcceptJoins
-  };
-  return {
-    // Core dependencies
-    sm: sessionManager,
-    adapter: sessionManager?.adapter ?? null,
-    // State
-    state: LOBBY_STATES.IDLE,
-    lobby: null,
-    // Key management
-    keyVault: createDefaultKeyVault(),
-    // Subscriptions
-    subscriptions: /* @__PURE__ */ new Set(),
-    // Message handling
-    messageHistory: [],
-    futureMessageBuffer: [],
-    // DM buffer for race conditions
-    dmBuffer: /* @__PURE__ */ new Map(),
-    dmBufferCleanupTimer: null,
-    // Join management
-    pendingJoins: /* @__PURE__ */ new Map(),
-    joinRequestQueue: [],
-    isProcessingJoinQueue: false,
-    pendingJoin: null,
-    pendingJoinDmMailboxId: null,
-    hostDmMailboxId: null,
-    // Timers
-    keyRotationTimer: null,
-    // Configuration
-    config,
-    // Callbacks
-    callbacks: createDefaultCallbacks()
-  };
-}
-__name(createLobbyContext, "createLobbyContext");
-function resetLobbyContext(ctx) {
-  if (ctx.keyRotationTimer) {
-    clearInterval(ctx.keyRotationTimer);
-    ctx.keyRotationTimer = null;
+  const eventJson = JSON.stringify(event);
+  const recipients = [];
+  for (const [pubSig, m] of ctx.lobby.members) {
+    if (m.role === MEMBER_ROLES.HOST) continue;
+    if (pubSig === member.pubSig) continue;
+    if (!m.dmMailboxId) continue;
+    recipients.push({ pubSig, dmMailboxId: m.dmMailboxId });
   }
-  if (ctx.dmBufferCleanupTimer) {
-    clearInterval(ctx.dmBufferCleanupTimer);
-    ctx.dmBufferCleanupTimer = null;
+  if (recipients.length === 0) {
+    log26.debug("KKTP Lobby: No recipients for member event broadcast");
+    return;
   }
-  ctx.state = LOBBY_STATES.IDLE;
-  ctx.lobby = null;
-  ctx.keyVault = createDefaultKeyVault();
-  ctx.subscriptions.clear();
-  ctx.messageHistory = [];
-  ctx.futureMessageBuffer = [];
-  ctx.dmBuffer.clear();
-  ctx.pendingJoins.clear();
-  ctx.joinRequestQueue = [];
-  ctx.isProcessingJoinQueue = false;
-  ctx.pendingJoin = null;
-  ctx.pendingJoinDmMailboxId = null;
-  ctx.hostDmMailboxId = null;
-}
-__name(resetLobbyContext, "resetLobbyContext");
-
-// kktp/lobby/parts/lobbyUtils.js
-import { blake2b as blake2b3 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
-function uint8ToHex(bytes) {
-  return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-__name(uint8ToHex, "uint8ToHex");
-function hexToUint8(hex) {
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < hex.length; i += 2) {
-    bytes[i / 2] = parseInt(hex.substring(i, i + 2), 16);
-  }
-  return bytes;
-}
-__name(hexToUint8, "hexToUint8");
-async function generateGroupKey() {
-  return crypto.getRandomValues(new Uint8Array(32));
-}
-__name(generateGroupKey, "generateGroupKey");
-function deriveGroupMailboxId(lobbyId) {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(`KKTP:GROUP:MAILBOX:${lobbyId}`);
-  const hash = blake2b3(data, { dkLen: 32 });
-  return uint8ToHex(hash);
-}
-__name(deriveGroupMailboxId, "deriveGroupMailboxId");
-function computeStateRoot(lobby) {
-  const members = Array.from(lobby.members.keys()).sort();
-  const data = JSON.stringify({
-    lobbyId: lobby.lobbyId,
-    keyVersion: lobby.keyVersion,
-    members
+  log26.info("KKTP Lobby: Broadcasting member event", {
+    eventType,
+    memberPubSig: truncate(member.pubSig),
+    recipientCount: recipients.length
   });
-  const encoder = new TextEncoder();
-  const hash = blake2b3(encoder.encode(data), { dkLen: 32 });
-  return uint8ToHex(hash);
+  for (let i = 0; i < recipients.length; i++) {
+    const { pubSig, dmMailboxId } = recipients[i];
+    try {
+      await sendWithRetry(ctx, dmMailboxId, eventJson, 3);
+      log26.debug("KKTP Lobby: Member event sent", {
+        eventType,
+        to: truncate(pubSig)
+      });
+    } catch (err) {
+      log26.warn("KKTP Lobby: Failed to send member event", {
+        to: truncate(pubSig),
+        error: err.message
+      });
+    }
+    if (i < recipients.length - 1) {
+      await waitForUtxoRefresh(ctx, { waitForUtxos: true });
+    }
+  }
 }
-__name(computeStateRoot, "computeStateRoot");
-function exportGroupKey(groupKey) {
-  return uint8ToHex(groupKey);
+__name(broadcastMemberEvent, "broadcastMemberEvent");
+function handleMemberEvent(ctx, event) {
+  if (ctx.state !== LOBBY_STATES.MEMBER) return;
+  try {
+    validateMemberEvent(event);
+  } catch (err) {
+    log26.warn("KKTP Lobby: Invalid member event", err.message);
+    return;
+  }
+  if (event.lobbyId !== ctx.lobby.lobbyId) return;
+  if (event.eventType === "join") {
+    const member = {
+      pubSig: event.pubSig,
+      displayName: event.displayName,
+      role: MEMBER_ROLES.MEMBER,
+      joinedAt: event.timestamp
+    };
+    ctx.lobby.members.set(member.pubSig, member);
+    ctx.callbacks.onMemberJoin?.(member);
+    log26.info("KKTP Lobby: Member joined", {
+      displayName: member.displayName
+    });
+  } else if (event.eventType === "leave") {
+    ctx.lobby.members.delete(event.pubSig);
+    ctx.callbacks.onMemberLeave?.(event.pubSig, event.reason);
+    log26.info("KKTP Lobby: Member left", {
+      pubSig: truncate(event.pubSig)
+    });
+  }
 }
-__name(exportGroupKey, "exportGroupKey");
-function truncate(str, len = 16) {
-  if (!str) return "";
-  return str.slice(0, len);
-}
-__name(truncate, "truncate");
+__name(handleMemberEvent, "handleMemberEvent");
+
+// kktp/lobby/lobbyMessageHandler.js
+var log27 = Logger.create(LogModule.lobby.lobbyMessageHandler);
+var LOBBY_MESSAGE_TYPES = {
+  JOIN_REQUEST: "lobby_join_request",
+  JOIN_RESPONSE: "lobby_join_response",
+  MEMBER_EVENT: "lobby_member_event",
+  KEY_ROTATION: "key_rotation",
+  LOBBY_LEAVE: "lobby_leave",
+  LOBBY_KICKED: "lobby_kicked",
+  LOBBY_CLOSE: "lobby_close",
+  GROUP_MESSAGE: "group_message"
+};
+var _LobbyMessageHandler = class _LobbyMessageHandler {
+  /**
+   * @param {import('./lobbyManager.js').LobbyManager} lobbyManager
+   */
+  constructor(lobbyManager) {
+    this.lobbyManager = lobbyManager;
+  }
+  /**
+   * Process an incoming DM message that may be lobby-related
+   * @param {string} dmMailboxId - The DM mailbox ID
+   * @param {string} plaintextJson - The decrypted message content
+   * @returns {boolean} - True if message was handled as lobby message
+   */
+  processDMMessage(dmMailboxId, plaintextJson) {
+    let msg;
+    try {
+      msg = JSON.parse(plaintextJson);
+    } catch {
+      return false;
+    }
+    if (!msg || typeof msg.type !== "string") {
+      return false;
+    }
+    log27.info("LobbyMessageHandler: Processing DM message", {
+      dmMailboxId: dmMailboxId?.slice(0, 16),
+      msgType: msg.type,
+      lobbyState: this.lobbyManager?.state,
+      isHost: this.lobbyManager?.isHost ?? false
+    });
+    switch (msg.type) {
+      case LOBBY_MESSAGE_TYPES.JOIN_REQUEST:
+        log27.info("LobbyMessageHandler: Routing JOIN_REQUEST", {
+          pubSig: msg.pubSig?.slice(0, 16),
+          displayName: msg.displayName,
+          lobbyId: msg.lobbyId?.slice(0, 16)
+        });
+        this._handleJoinRequest(dmMailboxId, msg);
+        return true;
+      case LOBBY_MESSAGE_TYPES.JOIN_RESPONSE:
+        log27.info("LobbyMessageHandler: Routing JOIN_RESPONSE", {
+          accepted: msg.accepted,
+          reason: msg.reason,
+          hasGroupKey: !!msg.groupKey,
+          keyVersion: msg.keyVersion,
+          memberCount: msg.members?.length
+        });
+        this._handleJoinResponse(dmMailboxId, msg);
+        return true;
+      case LOBBY_MESSAGE_TYPES.MEMBER_EVENT:
+        log27.info("LobbyMessageHandler: Routing MEMBER_EVENT", {
+          eventType: msg.eventType,
+          pubSig: msg.pubSig?.slice(0, 16)
+        });
+        this._handleMemberEvent(msg);
+        return true;
+      case LOBBY_MESSAGE_TYPES.KEY_ROTATION:
+        log27.info("LobbyMessageHandler: Routing KEY_ROTATION", {
+          keyVersion: msg.keyVersion,
+          reason: msg.reason
+        });
+        this._handleKeyRotation(msg);
+        return true;
+      case LOBBY_MESSAGE_TYPES.LOBBY_LEAVE:
+        log27.info("LobbyMessageHandler: Routing LOBBY_LEAVE", {
+          pubSig: msg.pubSig?.slice(0, 16),
+          reason: msg.reason
+        });
+        this._handleMemberLeave(dmMailboxId, msg);
+        return true;
+      case LOBBY_MESSAGE_TYPES.LOBBY_KICKED:
+        log27.info("LobbyMessageHandler: Routing LOBBY_KICKED", {
+          reason: msg.reason
+        });
+        this._handleKicked(msg);
+        return true;
+      case LOBBY_MESSAGE_TYPES.LOBBY_CLOSE:
+        log27.info("LobbyMessageHandler: Routing LOBBY_CLOSE", {
+          reason: msg.reason
+        });
+        this._handleLobbyClose(msg);
+        return true;
+      default:
+        log27.debug("LobbyMessageHandler: Unrecognized lobby message type", {
+          type: msg.type
+        });
+        return false;
+    }
+  }
+  /**
+   * Process an incoming group message from the DAG
+   * Handles both encrypted chat messages and unencrypted control messages.
+   * @param {string} groupMailboxId - The group mailbox ID
+   * @param {Object} payload - The group message object (encrypted or control)
+   * @returns {boolean} - True if message was handled
+   */
+  async processGroupMessage(groupMailboxId, payload) {
+    if (!this.lobbyManager.lobby) {
+      return false;
+    }
+    if (groupMailboxId !== this.lobbyManager.lobby.groupMailboxId) {
+      return false;
+    }
+    if (payload && typeof payload.type === "string") {
+      switch (payload.type) {
+        case LOBBY_MESSAGE_TYPES.LOBBY_CLOSE:
+          log27.info("LobbyMessageHandler: Received LOBBY_CLOSE via group mailbox", {
+            lobbyId: payload.lobbyId?.slice(0, 16),
+            reason: payload.reason
+          });
+          await this._handleLobbyClose(payload);
+          return true;
+        case LOBBY_MESSAGE_TYPES.LOBBY_KICKED:
+          log27.info("LobbyMessageHandler: Received LOBBY_KICKED via group mailbox", {
+            reason: payload.reason
+          });
+          await this._handleKicked(payload);
+          return true;
+        default:
+          break;
+      }
+    }
+    await this.lobbyManager.processGroupMessage(payload);
+    return true;
+  }
+  /**
+   * Check if a raw payload is a group message for our lobby
+   * @param {string} rawPayload - Raw KKTP payload
+   * @returns {{ isGroup: boolean, groupMailboxId?: string, encrypted?: Object }}
+   */
+  parseGroupPayload(rawPayload) {
+    if (!rawPayload.startsWith("KKTP:GROUP:")) {
+      return { isGroup: false };
+    }
+    const parts = rawPayload.split(":");
+    if (parts.length < 4) {
+      return { isGroup: false };
+    }
+    const groupMailboxId = parts[2];
+    const jsonStr = parts.slice(3).join(":");
+    try {
+      const encrypted = JSON.parse(jsonStr);
+      return { isGroup: true, groupMailboxId, encrypted };
+    } catch {
+      return { isGroup: false };
+    }
+  }
+  // ─────────────────────────────────────────────────────────────
+  // Private Handlers
+  // ─────────────────────────────────────────────────────────────
+  async _handleJoinRequest(dmMailboxId, msg) {
+    try {
+      await this.lobbyManager.handleJoinRequest(dmMailboxId, msg);
+    } catch (err) {
+      log27.error("LobbyMessageHandler: Failed to handle join request", err);
+    }
+  }
+  async _handleJoinResponse(dmMailboxId, msg) {
+    try {
+      await this.lobbyManager.handleJoinResponse(dmMailboxId, msg);
+    } catch (err) {
+      log27.error("LobbyMessageHandler: Failed to handle join response", err);
+    }
+  }
+  _handleMemberEvent(msg) {
+    try {
+      this.lobbyManager.handleMemberEvent(msg);
+    } catch (err) {
+      log27.error("LobbyMessageHandler: Failed to handle member event", err);
+    }
+  }
+  _handleKeyRotation(msg) {
+    try {
+      this.lobbyManager.handleKeyRotation(msg);
+    } catch (err) {
+      log27.error("LobbyMessageHandler: Failed to handle key rotation", err);
+    }
+  }
+  async _handleMemberLeave(dmMailboxId, msg) {
+    if (!this.lobbyManager.isHost) return;
+    let { pubSig, reason } = msg;
+    if (!pubSig && this.lobbyManager.lobby?.members) {
+      const member2 = Array.from(this.lobbyManager.lobby.members.values()).find(
+        (m) => m.dmMailboxId === dmMailboxId
+      );
+      pubSig = member2?.pubSig;
+    }
+    if (!pubSig) {
+      log27.warn("LobbyMessageHandler: LOBBY_LEAVE missing pubSig and could not resolve from dmMailboxId");
+      return;
+    }
+    const member = this.lobbyManager.lobby?.members.get(pubSig);
+    if (!member) return;
+    this.lobbyManager.lobby.members.delete(pubSig);
+    try {
+      const session = this.lobbyManager.sm?.getSession?.(dmMailboxId);
+      if (session?.sm?.kktp) {
+        const kktp = session.sm.kktp;
+        kktp.inboundSeq.BtoA = 0;
+        kktp.buffer.BtoA = [];
+        kktp.gapSince.BtoA = null;
+        kktp.outboundSeq = 0;
+        log27.info("LobbyMessageHandler: Reset inbound/outbound seq for peer (rejoin-ready)", {
+          dmMailboxId: dmMailboxId?.slice(0, 16)
+        });
+      }
+    } catch (err) {
+      log27.warn("LobbyMessageHandler: Failed to reset peer inbound seq (non-fatal)", {
+        dmMailboxId: dmMailboxId?.slice(0, 16),
+        error: err?.message
+      });
+    }
+    try {
+      await broadcastMemberEvent(this.lobbyManager._ctx, "leave", {
+        ...member,
+        reason: reason || "Left voluntarily"
+      });
+    } catch (err) {
+      log27.warn("LobbyMessageHandler: Failed to broadcast member leave", err);
+    }
+    this.lobbyManager._ctx?.callbacks?.onMemberLeave?.(pubSig, reason || "Left voluntarily");
+    log27.info("LobbyMessageHandler: Member left", {
+      pubSig: pubSig.slice(0, 16),
+      reason
+    });
+  }
+  async _handleKicked(msg) {
+    try {
+      await this.lobbyManager.handleKicked(msg);
+    } catch (err) {
+      log27.error("LobbyMessageHandler: Failed to handle kicked", err);
+    }
+  }
+  async _handleLobbyClose(msg) {
+    try {
+      await this.lobbyManager.handleLobbyClose(msg);
+    } catch (err) {
+      log27.error("LobbyMessageHandler: Failed to handle lobby close", err);
+    }
+  }
+};
+__name(_LobbyMessageHandler, "LobbyMessageHandler");
+var LobbyMessageHandler = _LobbyMessageHandler;
 
 // kktp/lobby/parts/lobbySubscriptions.js
-var log26 = Logger.create(LogModule.lobby.parts.lobbySubscriptions);
+var log28 = Logger.create(LogModule.lobby.parts.lobbySubscriptions);
 function subscribePrefix(ctx, prefix) {
   if (!prefix) return;
   if (ctx.subscriptions.has(prefix)) {
-    log26.debug("KKTP Lobby: Already subscribed to prefix", {
+    log28.debug("KKTP Lobby: Already subscribed to prefix", {
       prefix: truncate(prefix, 32)
     });
     return;
   }
   if (!ctx.adapter?.addPrefix) {
-    log26.warn("KKTP Lobby: Cannot subscribe - adapter.addPrefix not available");
+    log28.warn("KKTP Lobby: Cannot subscribe - adapter.addPrefix not available");
     return;
   }
   try {
     ctx.adapter.addPrefix(prefix);
     ctx.subscriptions.add(prefix);
-    log26.info("KKTP Lobby: Subscribed to prefix", {
+    log28.info("KKTP Lobby: Subscribed to prefix", {
       prefix: truncate(prefix, 32),
       totalSubscriptions: ctx.subscriptions.size
     });
   } catch (err) {
-    log26.error("KKTP Lobby: Failed to subscribe to prefix", {
+    log28.error("KKTP Lobby: Failed to subscribe to prefix", {
       prefix: truncate(prefix, 32),
       error: err.message
     });
@@ -41845,19 +42169,19 @@ function unsubscribePrefix(ctx, prefix) {
     return;
   }
   if (!ctx.adapter?.removePrefix) {
-    log26.debug("KKTP Lobby: Cannot unsubscribe - adapter.removePrefix not available");
+    log28.debug("KKTP Lobby: Cannot unsubscribe - adapter.removePrefix not available");
     ctx.subscriptions.delete(prefix);
     return;
   }
   try {
     ctx.adapter.removePrefix(prefix);
     ctx.subscriptions.delete(prefix);
-    log26.info("KKTP Lobby: Unsubscribed from prefix", {
+    log28.info("KKTP Lobby: Unsubscribed from prefix", {
       prefix: truncate(prefix, 32),
       remainingSubscriptions: ctx.subscriptions.size
     });
   } catch (err) {
-    log26.warn("KKTP Lobby: Failed to unsubscribe from prefix", {
+    log28.warn("KKTP Lobby: Failed to unsubscribe from prefix", {
       prefix: truncate(prefix, 32),
       error: err.message
     });
@@ -41867,7 +42191,7 @@ function unsubscribePrefix(ctx, prefix) {
 __name(unsubscribePrefix, "unsubscribePrefix");
 function unsubscribeAllPrefixes(ctx) {
   if (ctx.subscriptions.size === 0) return;
-  log26.info("KKTP Lobby: Unsubscribing from all prefixes", {
+  log28.info("KKTP Lobby: Unsubscribing from all prefixes", {
     count: ctx.subscriptions.size
   });
   const prefixes = [...ctx.subscriptions];
@@ -41878,7 +42202,7 @@ function unsubscribeAllPrefixes(ctx) {
 __name(unsubscribeAllPrefixes, "unsubscribeAllPrefixes");
 function subscribeToGroupMailbox(ctx, groupMailboxId) {
   if (!groupMailboxId) {
-    log26.warn("KKTP Lobby: Cannot subscribe - no groupMailboxId");
+    log28.warn("KKTP Lobby: Cannot subscribe - no groupMailboxId");
     return;
   }
   const prefix = `KKTP:GROUP:${groupMailboxId}:`;
@@ -41893,7 +42217,7 @@ function unsubscribeFromGroupMailbox(ctx, groupMailboxId) {
 __name(unsubscribeFromGroupMailbox, "unsubscribeFromGroupMailbox");
 function subscribeToDMMailbox(ctx, mailboxId) {
   if (!mailboxId) {
-    log26.warn("KKTP Lobby: Cannot subscribe - no mailboxId");
+    log28.warn("KKTP Lobby: Cannot subscribe - no mailboxId");
     return;
   }
   const prefix = `KKTP:${mailboxId}:`;
@@ -41908,7 +42232,7 @@ function unsubscribeFromDMMailbox(ctx, mailboxId) {
 __name(unsubscribeFromDMMailbox, "unsubscribeFromDMMailbox");
 
 // kktp/lobby/parts/lobbyDmBuffer.js
-var log27 = Logger.create(LogModule.lobby.parts.lobbyDmBuffer);
+var log29 = Logger.create(LogModule.lobby.parts.lobbyDmBuffer);
 function isRelevantMailbox(ctx, mailboxId) {
   if (!mailboxId) return false;
   if (ctx.pendingJoinDmMailboxId && ctx.pendingJoinDmMailboxId === mailboxId) {
@@ -41941,13 +42265,13 @@ function bufferDMMessage(ctx, mailboxId, payload, timestamp) {
   }
   const buffer = ctx.dmBuffer.get(mailboxId);
   if (buffer.length >= ctx.config.dmBufferMaxPerMailbox) {
-    log27.warn("KKTP Lobby: DM buffer full, dropping oldest", {
+    log29.warn("KKTP Lobby: DM buffer full, dropping oldest", {
       mailboxId: truncate(mailboxId)
     });
     buffer.shift();
   }
   buffer.push({ payload, timestamp, bufferedAt: now });
-  log27.info("KKTP Lobby: Buffered early DM message", {
+  log29.info("KKTP Lobby: Buffered early DM message", {
     mailboxId: truncate(mailboxId),
     bufferSize: buffer.length
   });
@@ -42004,83 +42328,6 @@ function clearDmBuffer(ctx) {
 }
 __name(clearDmBuffer, "clearDmBuffer");
 
-// kktp/lobby/parts/lobbyUtxo.js
-var log28 = Logger.create(LogModule.lobby.parts.lobbyUtxo);
-async function waitForUtxoRefresh(ctx, delayMs = 500, maxWaitMs = 3e3) {
-  if (!ctx.adapter || typeof ctx.adapter.getBalance !== "function") {
-    log28.warn("KKTP Lobby: No adapter.getBalance available for UTXO refresh");
-    return;
-  }
-  log28.info("KKTP Lobby: Waiting for UTXO refresh...");
-  const startTime = Date.now();
-  await new Promise((resolve) => setTimeout(resolve, delayMs));
-  let attempts = 0;
-  const maxAttempts = Math.ceil((maxWaitMs - delayMs) / 500);
-  while (attempts < maxAttempts && Date.now() - startTime < maxWaitMs) {
-    try {
-      const balance = await ctx.adapter.getBalance();
-      if (balance && balance > 0n) {
-        log28.info("KKTP Lobby: UTXO refresh complete", {
-          balance: balance.toString(),
-          waitedMs: Date.now() - startTime
-        });
-        return;
-      }
-    } catch (err) {
-      log28.debug("KKTP Lobby: Balance check during UTXO wait", err.message);
-    }
-    attempts++;
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  log28.warn("KKTP Lobby: UTXO refresh timeout, proceeding anyway", {
-    waitedMs: Date.now() - startTime
-  });
-}
-__name(waitForUtxoRefresh, "waitForUtxoRefresh");
-function isUtxoError(err) {
-  const message = err?.message || "";
-  return message.includes("Insufficient funds") || message.includes("UTXO") || message.includes("no spendable");
-}
-__name(isUtxoError, "isUtxoError");
-async function sendWithRetry(ctx, mailboxId, message, maxRetries = 3) {
-  let lastError;
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    try {
-      log28.info("KKTP Lobby: Send attempt", {
-        attempt,
-        maxRetries,
-        mailboxId: truncate(mailboxId)
-      });
-      await ctx.sm.sendMessage(mailboxId, message);
-      return;
-    } catch (err) {
-      lastError = err;
-      const utxoError = isUtxoError(err);
-      log28.warn("KKTP Lobby: Send attempt failed", {
-        attempt,
-        maxRetries,
-        error: err.message,
-        isUtxoError: utxoError
-      });
-      if (attempt < maxRetries) {
-        const RETRY_DELAY_MS = 500;
-        log28.info("KKTP Lobby: Retrying in", {
-          delayMs: RETRY_DELAY_MS,
-          attempt,
-          maxRetries
-        });
-        if (utxoError) {
-          await waitForUtxoRefresh(ctx, RETRY_DELAY_MS);
-        } else {
-          await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-        }
-      }
-    }
-  }
-  throw lastError;
-}
-__name(sendWithRetry, "sendWithRetry");
-
 // kktp/lobby/parts/lobbyRouting.js
 function parseGroupPayload(rawPayload) {
   if (!rawPayload || typeof rawPayload !== "string") {
@@ -42115,7 +42362,7 @@ function isGroupPayloadForThisLobby(ctx, groupMailboxId) {
 __name(isGroupPayloadForThisLobby, "isGroupPayloadForThisLobby");
 
 // kktp/lobby/parts/lobbyMessaging.js
-var log29 = Logger.create(LogModule.lobby.parts.lobbyMessaging);
+var log30 = Logger.create(LogModule.lobby.parts.lobbyMessaging);
 function addToHistory(ctx, msg) {
   ctx.messageHistory.push(msg);
   if (ctx.messageHistory.length > ctx.config.maxHistorySize) {
@@ -42194,7 +42441,7 @@ async function decryptAndProcessMessage(ctx, codec, encrypted, key) {
       senderName: ctx.lobby.members.get(encrypted.senderPubSig)?.displayName
     });
   } catch (err) {
-    log29.warn("KKTP Lobby: Failed to decrypt group message", {
+    log30.warn("KKTP Lobby: Failed to decrypt group message", {
       error: err.message,
       keyVersion: encrypted.keyVersion,
       senderPubSig: truncate(encrypted.senderPubSig)
@@ -42208,14 +42455,14 @@ function bufferFutureMessage(ctx, encrypted) {
     (entry) => now - entry.receivedAt < ctx.config.futureBufferTtlMs
   );
   if (ctx.futureMessageBuffer.length >= ctx.config.futureBufferMaxSize) {
-    log29.warn("KKTP Lobby: Future message buffer full, dropping oldest");
+    log30.warn("KKTP Lobby: Future message buffer full, dropping oldest");
     ctx.futureMessageBuffer.shift();
   }
   ctx.futureMessageBuffer.push({
     encrypted,
     receivedAt: now
   });
-  log29.debug("KKTP Lobby: Buffered future message", {
+  log30.debug("KKTP Lobby: Buffered future message", {
     bufferSize: ctx.futureMessageBuffer.length,
     keyVersion: encrypted.keyVersion,
     senderPubSig: truncate(encrypted.senderPubSig)
@@ -42227,7 +42474,7 @@ async function processBufferedFutureMessages(ctx, codec) {
   const currentVersion = ctx.keyVault.current?.version;
   const previousVersion = ctx.keyVault.previous?.version;
   const now = Date.now();
-  log29.info("KKTP Lobby: Processing buffered future messages", {
+  log30.info("KKTP Lobby: Processing buffered future messages", {
     bufferSize: ctx.futureMessageBuffer.length,
     currentVersion,
     previousVersion
@@ -42237,7 +42484,7 @@ async function processBufferedFutureMessages(ctx, codec) {
   for (const entry of ctx.futureMessageBuffer) {
     const { encrypted, receivedAt } = entry;
     if (now - receivedAt >= ctx.config.futureBufferTtlMs) {
-      log29.debug("KKTP Lobby: Dropping expired buffered message", {
+      log30.debug("KKTP Lobby: Dropping expired buffered message", {
         keyVersion: encrypted.keyVersion,
         ageMs: now - receivedAt
       });
@@ -42250,7 +42497,7 @@ async function processBufferedFutureMessages(ctx, codec) {
     } else if (encrypted.keyVersion > currentVersion) {
       toKeep.push(entry);
     } else {
-      log29.debug("KKTP Lobby: Dropping now-expired buffered message", {
+      log30.debug("KKTP Lobby: Dropping now-expired buffered message", {
         msgVersion: encrypted.keyVersion,
         currentVersion,
         previousVersion
@@ -42259,13 +42506,13 @@ async function processBufferedFutureMessages(ctx, codec) {
   }
   ctx.futureMessageBuffer = toKeep;
   for (const { encrypted, key } of toProcess) {
-    log29.info("KKTP Lobby: Processing previously-buffered message", {
+    log30.info("KKTP Lobby: Processing previously-buffered message", {
       keyVersion: encrypted.keyVersion,
       senderPubSig: truncate(encrypted.senderPubSig)
     });
     await decryptAndProcessMessage(ctx, codec, encrypted, key);
   }
-  log29.info("KKTP Lobby: Finished processing buffered messages", {
+  log30.info("KKTP Lobby: Finished processing buffered messages", {
     processed: toProcess.length,
     remaining: toKeep.length
   });
@@ -42278,12 +42525,12 @@ async function processGroupMessage(ctx, codec, encrypted) {
   try {
     validateGroupMessage(encrypted);
   } catch (err) {
-    log29.warn("KKTP Lobby: Invalid group message format", err.message);
+    log30.warn("KKTP Lobby: Invalid group message format", err.message);
     return;
   }
   if (encrypted.senderPubSig && encrypted.nonce) {
     if (isDuplicateMessage(ctx, encrypted.senderPubSig, encrypted.nonce)) {
-      log29.debug("KKTP Lobby: Skipping duplicate message", {
+      log30.debug("KKTP Lobby: Skipping duplicate message", {
         senderPubSig: truncate(encrypted.senderPubSig),
         nonce: truncate(encrypted.nonce)
       });
@@ -42294,7 +42541,7 @@ async function processGroupMessage(ctx, codec, encrypted) {
   const currentVersion = ctx.keyVault.current?.version ?? ctx.lobby.keyVersion;
   const previousVersion = ctx.keyVault.previous?.version ?? null;
   if (msgVersion === currentVersion && ctx.keyVault.current?.key) {
-    log29.debug("KKTP Lobby: Decrypting with current key", {
+    log30.debug("KKTP Lobby: Decrypting with current key", {
       keyVersion: msgVersion,
       senderPubSig: truncate(encrypted.senderPubSig)
     });
@@ -42302,7 +42549,7 @@ async function processGroupMessage(ctx, codec, encrypted) {
     return;
   }
   if (previousVersion !== null && msgVersion === previousVersion && ctx.keyVault.previous?.key) {
-    log29.info("KKTP Lobby: Decrypting with previous key (rotation in progress)", {
+    log30.info("KKTP Lobby: Decrypting with previous key (rotation in progress)", {
       msgVersion,
       currentVersion,
       previousVersion,
@@ -42312,7 +42559,7 @@ async function processGroupMessage(ctx, codec, encrypted) {
     return;
   }
   if (msgVersion > currentVersion) {
-    log29.info("KKTP Lobby: Buffering future message (awaiting key rotation)", {
+    log30.info("KKTP Lobby: Buffering future message (awaiting key rotation)", {
       msgVersion,
       currentVersion,
       senderPubSig: truncate(encrypted.senderPubSig)
@@ -42320,7 +42567,7 @@ async function processGroupMessage(ctx, codec, encrypted) {
     bufferFutureMessage(ctx, encrypted);
     return;
   }
-  log29.warn("KKTP Lobby: Dropping expired message (key version too old)", {
+  log30.warn("KKTP Lobby: Dropping expired message (key version too old)", {
     msgVersion,
     currentVersion,
     previousVersion,
@@ -42330,7 +42577,7 @@ async function processGroupMessage(ctx, codec, encrypted) {
 __name(processGroupMessage, "processGroupMessage");
 
 // kktp/lobby/parts/lobbyKeys.js
-var log30 = Logger.create(LogModule.lobby.parts.lobbyKeys);
+var log31 = Logger.create(LogModule.lobby.parts.lobbyKeys);
 function initKeyVault(ctx, key, version) {
   ctx.keyVault = {
     current: { key, version },
@@ -42354,7 +42601,7 @@ function startKeyRotation(ctx, rotateKeyFn = null) {
     try {
       await rotationFn("Scheduled rotation");
     } catch (err) {
-      log30.error("KKTP Lobby: Key rotation failed", err);
+      log31.error("KKTP Lobby: Key rotation failed", err);
     }
   }, ctx.config.keyRotationMs);
 }
@@ -42388,14 +42635,14 @@ async function rotateKey(ctx, reason = "Scheduled rotation") {
   for (const [pubSig, member] of ctx.lobby.members) {
     if (member.role === MEMBER_ROLES.HOST) continue;
     if (!member.dmMailboxId) {
-      log30.warn("KKTP Lobby: Member missing dmMailboxId, skipping", {
+      log31.warn("KKTP Lobby: Member missing dmMailboxId, skipping", {
         pubSig: truncate(pubSig)
       });
       continue;
     }
     membersToNotify.push({ pubSig, member });
   }
-  log30.info("KKTP Lobby: Starting key rotation distribution", {
+  log31.info("KKTP Lobby: Starting key rotation distribution", {
     keyVersion: newVersion,
     memberCount: membersToNotify.length,
     reason
@@ -42406,12 +42653,12 @@ async function rotateKey(ctx, reason = "Scheduled rotation") {
   for (let i = 0; i < membersToNotify.length; i++) {
     const { pubSig, member } = membersToNotify[i];
     if (i > 0) {
-      await waitForUtxoRefresh(ctx);
+      await waitForUtxoRefresh(ctx, { waitForUtxos: true });
     }
     try {
       await sendWithRetry(ctx, member.dmMailboxId, distributionJson, 3);
       successCount++;
-      log30.info("KKTP Lobby: Key rotation sent to member", {
+      log31.info("KKTP Lobby: Key rotation sent to member", {
         pubSig: truncate(pubSig),
         keyVersion: newVersion,
         dmMailboxId: truncate(member.dmMailboxId)
@@ -42419,7 +42666,7 @@ async function rotateKey(ctx, reason = "Scheduled rotation") {
     } catch (err) {
       failCount++;
       failedMembers.push(pubSig);
-      log30.error("KKTP Lobby: Failed to send key rotation to member", {
+      log31.error("KKTP Lobby: Failed to send key rotation to member", {
         pubSig: truncate(pubSig),
         dmMailboxId: truncate(member.dmMailboxId),
         error: err.message
@@ -42427,7 +42674,7 @@ async function rotateKey(ctx, reason = "Scheduled rotation") {
     }
   }
   if (successCount === 0 && membersToNotify.length > 0) {
-    log30.error("KKTP Lobby: Key rotation aborted - no members received new key", {
+    log31.error("KKTP Lobby: Key rotation aborted - no members received new key", {
       attemptedCount: membersToNotify.length
     });
     throw new Error("Key rotation failed: no members received new key");
@@ -42436,7 +42683,7 @@ async function rotateKey(ctx, reason = "Scheduled rotation") {
   ctx.lobby.groupKey = newKey;
   ctx.lobby.keyVersion = newVersion;
   ctx.callbacks.onKeyRotation?.(newVersion);
-  log30.info("KKTP Lobby: Key rotated", {
+  log31.info("KKTP Lobby: Key rotated", {
     version: newVersion,
     previousVersion: ctx.keyVault.previous?.version ?? "none",
     reason,
@@ -42446,7 +42693,7 @@ async function rotateKey(ctx, reason = "Scheduled rotation") {
     failedMembers: failedMembers.map((p) => truncate(p))
   });
   if (failedMembers.length > 0) {
-    log30.warn("KKTP Lobby: Some members missed key rotation", {
+    log31.warn("KKTP Lobby: Some members missed key rotation", {
       failedMembers: failedMembers.map((p) => truncate(p))
     });
   }
@@ -42454,21 +42701,21 @@ async function rotateKey(ctx, reason = "Scheduled rotation") {
 __name(rotateKey, "rotateKey");
 async function handleKeyRotation(ctx, codec, rotation) {
   if (ctx.state !== LOBBY_STATES.MEMBER) {
-    log30.warn("KKTP Lobby: Received key rotation but not a member");
+    log31.warn("KKTP Lobby: Received key rotation but not a member");
     return;
   }
   try {
     validateKeyRotation(rotation);
   } catch (err) {
-    log30.warn("KKTP Lobby: Invalid key rotation", err.message);
+    log31.warn("KKTP Lobby: Invalid key rotation", err.message);
     return;
   }
   if (rotation.lobbyId !== ctx.lobby.lobbyId) {
-    log30.warn("KKTP Lobby: Key rotation for wrong lobby");
+    log31.warn("KKTP Lobby: Key rotation for wrong lobby");
     return;
   }
   if (rotation.keyVersion <= ctx.lobby.keyVersion) {
-    log30.warn("KKTP Lobby: Stale key rotation ignored", {
+    log31.warn("KKTP Lobby: Stale key rotation ignored", {
       current: ctx.lobby.keyVersion,
       received: rotation.keyVersion
     });
@@ -42480,7 +42727,7 @@ async function handleKeyRotation(ctx, codec, rotation) {
   ctx.lobby.groupKey = newKey;
   ctx.lobby.keyVersion = newVersion;
   ctx.callbacks.onKeyRotation?.(newVersion);
-  log30.info("KKTP Lobby: Key updated", {
+  log31.info("KKTP Lobby: Key updated", {
     version: newVersion,
     previousVersion: ctx.keyVault.previous?.version ?? "none",
     reason: rotation.reason
@@ -42488,127 +42735,6 @@ async function handleKeyRotation(ctx, codec, rotation) {
   await processBufferedFutureMessages(ctx, codec);
 }
 __name(handleKeyRotation, "handleKeyRotation");
-
-// kktp/lobby/parts/lobbyRoster.js
-var log31 = Logger.create(LogModule.lobby.parts.lobbyRoster);
-function addMember(ctx, member) {
-  ctx.lobby.members.set(member.pubSig, member);
-}
-__name(addMember, "addMember");
-function removeMember(ctx, pubSig) {
-  ctx.lobby.members.delete(pubSig);
-}
-__name(removeMember, "removeMember");
-function isMember(ctx, pubSig) {
-  return ctx.lobby?.members?.has(pubSig) ?? false;
-}
-__name(isMember, "isMember");
-function isLobbyFull(ctx) {
-  if (!ctx.lobby) return true;
-  return ctx.lobby.members.size >= ctx.lobby.maxMembers;
-}
-__name(isLobbyFull, "isLobbyFull");
-function exportMemberList(ctx) {
-  if (!ctx.lobby?.members) return [];
-  return Array.from(ctx.lobby.members.values()).map((m) => ({
-    pubSig: m.pubSig,
-    displayName: m.displayName,
-    role: m.role,
-    joinedAt: m.joinedAt
-  }));
-}
-__name(exportMemberList, "exportMemberList");
-function createMember(pubSig, displayName, role, dmMailboxId = null) {
-  return {
-    pubSig,
-    displayName: displayName || `Peer ${pubSig.slice(0, 8)}`,
-    role,
-    joinedAt: Date.now(),
-    dmMailboxId
-  };
-}
-__name(createMember, "createMember");
-async function broadcastMemberEvent(ctx, eventType, member) {
-  if (!ctx.lobby || ctx.state !== LOBBY_STATES.HOSTING) return;
-  const event = {
-    type: "lobby_member_event",
-    version: LOBBY_VERSION,
-    lobbyId: ctx.lobby.lobbyId,
-    eventType,
-    pubSig: member.pubSig,
-    displayName: member.displayName,
-    role: member.role,
-    joinedAt: member.joinedAt,
-    reason: member.reason,
-    timestamp: Date.now()
-  };
-  const eventJson = JSON.stringify(event);
-  const recipients = [];
-  for (const [pubSig, m] of ctx.lobby.members) {
-    if (m.role === MEMBER_ROLES.HOST) continue;
-    if (pubSig === member.pubSig) continue;
-    if (!m.dmMailboxId) continue;
-    recipients.push({ pubSig, dmMailboxId: m.dmMailboxId });
-  }
-  if (recipients.length === 0) {
-    log31.debug("KKTP Lobby: No recipients for member event broadcast");
-    return;
-  }
-  log31.info("KKTP Lobby: Broadcasting member event", {
-    eventType,
-    memberPubSig: truncate(member.pubSig),
-    recipientCount: recipients.length
-  });
-  for (let i = 0; i < recipients.length; i++) {
-    const { pubSig, dmMailboxId } = recipients[i];
-    try {
-      await sendWithRetry(ctx, dmMailboxId, eventJson, 3);
-      log31.debug("KKTP Lobby: Member event sent", {
-        eventType,
-        to: truncate(pubSig)
-      });
-    } catch (err) {
-      log31.warn("KKTP Lobby: Failed to send member event", {
-        to: truncate(pubSig),
-        error: err.message
-      });
-    }
-    if (i < recipients.length - 1) {
-      await waitForUtxoRefresh(ctx);
-    }
-  }
-}
-__name(broadcastMemberEvent, "broadcastMemberEvent");
-function handleMemberEvent(ctx, event) {
-  if (ctx.state !== LOBBY_STATES.MEMBER) return;
-  try {
-    validateMemberEvent(event);
-  } catch (err) {
-    log31.warn("KKTP Lobby: Invalid member event", err.message);
-    return;
-  }
-  if (event.lobbyId !== ctx.lobby.lobbyId) return;
-  if (event.eventType === "join") {
-    const member = {
-      pubSig: event.pubSig,
-      displayName: event.displayName,
-      role: MEMBER_ROLES.MEMBER,
-      joinedAt: event.timestamp
-    };
-    ctx.lobby.members.set(member.pubSig, member);
-    ctx.callbacks.onMemberJoin?.(member);
-    log31.info("KKTP Lobby: Member joined", {
-      displayName: member.displayName
-    });
-  } else if (event.eventType === "leave") {
-    ctx.lobby.members.delete(event.pubSig);
-    ctx.callbacks.onMemberLeave?.(event.pubSig, event.reason);
-    log31.info("KKTP Lobby: Member left", {
-      pubSig: truncate(event.pubSig)
-    });
-  }
-}
-__name(handleMemberEvent, "handleMemberEvent");
 
 // kktp/lobby/parts/lobbyJoins.js
 var log32 = Logger.create(LogModule.lobby.parts.lobbyJoins);
@@ -42677,7 +42803,12 @@ async function acceptJoinRequest(ctx, dmMailboxId, request) {
     ctx.lobby.members.delete(pubSig);
     throw err;
   }
-  await waitForUtxoRefresh(ctx);
+  const otherRecipients = [...ctx.lobby.members].filter(
+    ([p, m]) => m.role !== MEMBER_ROLES.HOST && p !== pubSig && m.dmMailboxId
+  );
+  if (otherRecipients.length > 0) {
+    await waitForUtxoRefresh(ctx, { waitForUtxos: true });
+  }
   try {
     await broadcastMemberEvent(ctx, "join", member);
   } catch (err) {
@@ -42761,7 +42892,7 @@ async function processJoinQueue(ctx) {
         log32.info("KKTP Lobby: Waiting for UTXO refresh before next join", {
           remainingInQueue: ctx.joinRequestQueue.length
         });
-        await waitForUtxoRefresh(ctx);
+        await waitForUtxoRefresh(ctx, { waitForUtxos: true });
       }
     }
   } finally {
@@ -43579,7 +43710,7 @@ var _LobbyManager = class _LobbyManager {
     } catch (err) {
       log36.warn("KKTP Lobby: Failed to broadcast close", err.message);
     }
-    await waitForUtxoRefresh(this._ctx);
+    await waitForUtxoRefresh(this._ctx, { waitForUtxos: true });
     this._ctx.callbacks.onLobbyClose?.(reason);
     this._cleanup();
   }
@@ -43621,7 +43752,7 @@ var _LobbyManager = class _LobbyManager {
       if (!myPubSig) {
         throw new Error("Failed to get identity from response anchor");
       }
-      await waitForUtxoRefresh(this._ctx);
+      await waitForUtxoRefresh(this._ctx, { waitForUtxos: true });
       const joinRequest = {
         type: "lobby_join_request",
         version: LOBBY_VERSION2,
@@ -43768,6 +43899,7 @@ var _LobbyManager = class _LobbyManager {
         type: "lobby_leave",
         version: LOBBY_VERSION2,
         lobbyId: lobby.lobbyId,
+        pubSig: lobby.myPubSig,
         reason,
         timestamp: Date.now()
       };
@@ -44315,6 +44447,7 @@ var _KKGameEngine = class _KKGameEngine {
    * @param {Object} options - Configuration options
    * @param {string} options.password - Wallet password (user provides this)
    * @param {string} options.walletName - Wallet filename (user provides this)
+   * @param {string} [options.rpcUrl] - Optional custom RPC URL for Kaspa node
    * @param {string} [options.network='testnet-10'] - Network to connect to
    * @param {Function} [options.onBalanceChange] - Called when wallet balance changes
    * @returns {Promise<{address: string, balance: number}>} Wallet info
@@ -46023,16 +46156,12 @@ function RelayVisualizer() {
     }
     return null;
   }, []);
-  const fetchWallets = (0, import_react2.useCallback)(async (options) => {
-    const bootstrapWalletName = "__kk_wallets_bootstrap__";
-    const bootstrapPassword = "__kk_wallets_bootstrap_pw__";
-    const effectiveNetworkId = options?.networkId || networkId;
-    const effectiveRpcUrl = options?.rpcUrl;
+  const fetchWallets = (0, import_react2.useCallback)(async () => {
     const listAndSet = /* @__PURE__ */ __name(async () => {
-      const list = await kaspaPortal.getAllWallets();
-      console.log("\u2705 [kaspaPortal] Wallets found:", list);
+      const list = await kkGame2.getAllWallets();
+      console.log("\u2705 [kkGameEngine] Wallets found:", list);
       if (Array.isArray(list)) {
-        const options2 = list.map((item, index) => {
+        const options = list.map((item, index) => {
           const filename2 = typeof item === "string" ? item : item?.filename || item?.title;
           const label = typeof item === "string" ? item : item?.title || item?.filename || `Wallet ${index + 1}`;
           if (!filename2) return null;
@@ -46041,45 +46170,17 @@ function RelayVisualizer() {
             label,
             value: filename2
           };
-        }).filter(
-          (option) => option !== null && option.value !== bootstrapWalletName
-        );
-        setWallets(options2);
+        }).filter((option) => option !== null);
+        setWallets(options);
       }
     }, "listAndSet");
     try {
-      console.log("\u{1F4C2} [kaspaPortal] Fetching wallet list...");
-      await kaspaPortal.init();
+      console.log("\u{1F4C2} [kkGameEngine] Fetching wallet list...");
       await listAndSet();
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (message.includes("Wallet not initialized")) {
-        try {
-          await kaspaPortal.connect({
-            networkId: effectiveNetworkId,
-            rpcUrl: effectiveRpcUrl,
-            startIntelligence: true
-          });
-          await listAndSet();
-          return;
-        } catch (connectErr) {
-          console.error("\u274C [kaspaPortal] Failed to connect for wallets:", connectErr);
-        }
-        try {
-          await kaspaPortal.createOrOpenWallet({
-            password: bootstrapPassword,
-            walletFilename: bootstrapWalletName
-          });
-          await listAndSet();
-          return;
-        } catch (initErr) {
-          console.error("\u274C [kaspaPortal] Failed to bootstrap wallet list:", initErr);
-          return;
-        }
-      }
-      console.error("\u274C [kaspaPortal] Failed to list wallets:", err);
+      console.error("\u274C [kkGameEngine] Failed to list wallets:", err);
     }
-  }, [networkId]);
+  }, [kkGame2]);
   (0, import_react2.useEffect)(() => {
     const storedWallet = typeof window !== "undefined" ? window.localStorage.getItem(lastWalletKey) || "" : "";
     if (storedWallet) {
@@ -46211,26 +46312,77 @@ function RelayVisualizer() {
     if (trimmed.includes("://")) return trimmed;
     return `ws://${trimmed}`;
   }, []);
+  const probeRpcWebSocket = (0, import_react2.useCallback)((url, timeoutMs = 4e3) => {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let timer = null;
+      let socket = null;
+      const cleanup = /* @__PURE__ */ __name(() => {
+        if (timer !== null) {
+          window.clearTimeout(timer);
+          timer = null;
+        }
+        if (socket) {
+          socket.onopen = null;
+          socket.onerror = null;
+          socket.onclose = null;
+          try {
+            if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) {
+              socket.close();
+            }
+          } catch {
+          }
+        }
+      }, "cleanup");
+      try {
+        socket = new WebSocket(url);
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
+      timer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error(`Timed out connecting to ${url}`));
+      }, timeoutMs);
+      socket.onopen = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve();
+      };
+      socket.onerror = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error(`Unable to connect to ${url}`));
+      };
+      socket.onclose = (event) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error(`Connection closed while probing ${url} (code ${event.code})`));
+      };
+    });
+  }, []);
   const connectKaspa = (0, import_react2.useCallback)(async () => {
     setError(null);
     setIsConnecting(true);
     try {
       const rpcUrl = resolveRpcUrl(rpcEndpoint);
-      await kaspaPortal.init();
-      await kaspaPortal.connect({
-        networkId,
-        rpcUrl,
-        startIntelligence: true
-      });
+      if (rpcUrl) {
+        await probeRpcWebSocket(rpcUrl);
+      }
+      await fetchWallets();
       setIsConnected(true);
-      await fetchWallets({ networkId, rpcUrl });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to connect");
       setIsConnected(false);
     } finally {
       setIsConnecting(false);
     }
-  }, [fetchWallets, networkId, resolveRpcUrl, rpcEndpoint]);
+  }, [fetchWallets, probeRpcWebSocket, resolveRpcUrl, rpcEndpoint]);
   const initWallet = (0, import_react2.useCallback)(async () => {
     setError(null);
     setIsInitializing(true);
@@ -46238,6 +46390,8 @@ function RelayVisualizer() {
       const result = await kkGame2.init({
         password: walletPassword,
         walletName,
+        network: networkId,
+        rpcUrl: resolveRpcUrl(rpcEndpoint),
         onBalanceChange: /* @__PURE__ */ __name((nextBalance) => {
           const normalized = normalizeBalance(nextBalance);
           if (normalized !== null) {
@@ -46257,7 +46411,7 @@ function RelayVisualizer() {
     } finally {
       setIsInitializing(false);
     }
-  }, [walletPassword, walletName, fetchWallets, normalizeBalance]);
+  }, [walletPassword, walletName, networkId, rpcEndpoint, resolveRpcUrl, fetchWallets, normalizeBalance]);
   (0, import_react2.useEffect)(() => {
     if (!isReady) return;
     const handleBalance = /* @__PURE__ */ __name((data) => {

@@ -185,7 +185,7 @@ export async function broadcastMemberEvent(ctx, eventType, member) {
 
     // Wait for UTXO refresh before next send (except for last recipient)
     if (i < recipients.length - 1) {
-      await waitForUtxoRefresh(ctx);
+      await waitForUtxoRefresh(ctx, { waitForUtxos: true });
     }
   }
 }

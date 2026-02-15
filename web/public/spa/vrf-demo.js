@@ -33467,24 +33467,37 @@ var Logger = {
 
 // kktp/engine/kaspa/transport/kaspa_client.js
 var log = Logger.create(LogModule.transport.kaspaClient);
+var MAX_ATTEMPTS = 5;
+var CONNECT_TIMEOUT_MS = 5e3;
+var CLEANUP_TIMEOUT_MS = 2e3;
+var RETRY_DELAY_MS = 300;
+var POLL_FALLBACK_MS = 2e3;
 var client = null;
 var currentRpcUrl = null;
 var currentNetworkId = null;
+async function forceCleanup(c) {
+  if (!c) return;
+  try {
+    await Promise.race([
+      c.disconnect(),
+      new Promise((resolve) => setTimeout(resolve, CLEANUP_TIMEOUT_MS))
+    ]);
+  } catch (_) {
+  }
+  try {
+    if (typeof c.free === "function") c.free();
+  } catch (_) {
+  }
+}
+__name(forceCleanup, "forceCleanup");
 async function connect({
   rpcUrl,
   networkId = "testnet-10",
-  onDisconnect
+  onDisconnect,
+  onRetry
 } = {}) {
-  if (client) {
-    try {
-      await client.disconnect();
-      client.free();
-      client = null;
-    } catch (e) {
-      log.warn("Cleanup error:", e);
-    }
-    client = null;
-  }
+  await forceCleanup(client);
+  client = null;
   currentRpcUrl = rpcUrl;
   currentNetworkId = networkId;
   const options = {
@@ -33492,39 +33505,63 @@ async function connect({
     resolver: rpcUrl ? void 0 : new Resolver(),
     url: rpcUrl || void 0
   };
-  client = new RpcClient(options);
-  const connectOptions = {
+  const isDirect = Boolean(rpcUrl);
+  const connectOptions = isDirect ? {
     blockAsyncConnect: true,
-    // block until actually connected
+    strategy: ConnectStrategy.Fallback,
+    timeoutDuration: CONNECT_TIMEOUT_MS
+  } : {
+    blockAsyncConnect: true,
     strategy: ConnectStrategy.Retry,
-    // try nodes, don't persist-loop forever
     retryInterval: 1e3,
-    timeoutDuration: 5e3
-    // give up after 5s
+    timeoutDuration: CONNECT_TIMEOUT_MS
   };
-  try {
-    await client.connect(connectOptions);
-  } catch (err) {
-    log.warn("Connect error (blockAsync):", err);
-  }
-  if (!client.isConnected) {
-    const pollEnd = Date.now() + 5e3;
-    while (!client.isConnected && Date.now() < pollEnd) {
-      await new Promise((r2) => setTimeout(r2, 200));
-    }
-  }
-  if (!client.isConnected) {
-    log.error("Could not connect to any Kaspa node within timeout");
+  let lastError = null;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    client = new RpcClient(options);
     try {
-      await client.disconnect();
-    } catch (_) {
+      await Promise.race([
+        client.connect(connectOptions),
+        new Promise(
+          (_, reject) => setTimeout(
+            () => reject(new Error("Connect timeout (5s)")),
+            CONNECT_TIMEOUT_MS
+          )
+        )
+      ]);
+    } catch (err) {
+      lastError = err;
+      log.warn(
+        `Connect attempt ${attempt}/${MAX_ATTEMPTS} failed:`,
+        err?.message || err
+      );
+      if (typeof onRetry === "function") {
+        try {
+          onRetry(attempt, MAX_ATTEMPTS, err);
+        } catch (_) {
+        }
+      }
     }
-    try {
-      client.free();
-    } catch (_) {
+    if (client && !client.isConnected && !isDirect) {
+      const pollEnd = Date.now() + POLL_FALLBACK_MS;
+      while (client && !client.isConnected && Date.now() < pollEnd) {
+        await new Promise((r2) => setTimeout(r2, 150));
+      }
     }
+    if (client?.isConnected) {
+      break;
+    }
+    lastError = lastError ?? new Error("Connection not established");
+    await forceCleanup(client);
     client = null;
-    throw new Error("Kaspa node connection timeout");
+    if (attempt < MAX_ATTEMPTS) {
+      await new Promise((r2) => setTimeout(r2, RETRY_DELAY_MS));
+    } else {
+      const target = rpcUrl ? rpcUrl : "public resolver";
+      throw new Error(
+        `Failed to connect to Kaspa (${target}) after ${MAX_ATTEMPTS} attempts: ${lastError?.message || lastError}`
+      );
+    }
   }
   if (client && typeof client.on === "function") {
     client.on("disconnect", async () => {
@@ -39101,8 +39138,7 @@ function setQrngCache(provider, length, result) {
 __name(setQrngCache, "setQrngCache");
 
 // kktp/engine/kaspa/vrf/core/fetcher/bitcoin.js
-var PROXY = "https://api.allorigins.win/raw?url=";
-var API_URL = "https://mempool.space/api/v1/blocks";
+var API_URL = typeof window !== "undefined" ? `${window.location.origin}/api/proxy/btc-blocks` : "https://mempool.space/api/v1/blocks";
 var lastBtcApiCall = 0;
 async function getBitcoinBlocks(n = BTC_BLOCK_COUNT) {
   if (!Number.isInteger(n) || n <= 0)
@@ -39130,11 +39166,11 @@ async function getBitcoinBlocks(n = BTC_BLOCK_COUNT) {
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
       lastBtcApiCall = Date.now();
-      logInfo(`Requesting BTC blocks via Proxy (attempt ${attempt}/${MAX_RETRIES})...`);
-      const response = await fetch(`${PROXY}${encodeURIComponent(API_URL)}`);
+      logInfo(`Requesting BTC blocks (attempt ${attempt}/${MAX_RETRIES})...`);
+      const response = await fetch(API_URL);
       if (!response.ok)
         throw new Error(
-          `Proxy/API Error: ${response.status} ${response.statusText}`
+          `API Error: ${response.status} ${response.statusText}`
         );
       const latestBatch = await response.json();
       if (!Array.isArray(latestBatch) || latestBatch.length === 0)

@@ -313,6 +313,7 @@ export class KKGameEngine {
    * @param {Object} options - Configuration options
    * @param {string} options.password - Wallet password (user provides this)
    * @param {string} options.walletName - Wallet filename (user provides this)
+   * @param {string} [options.rpcUrl] - Optional custom RPC URL for Kaspa node
    * @param {string} [options.network='testnet-10'] - Network to connect to
    * @param {Function} [options.onBalanceChange] - Called when wallet balance changes
    * @returns {Promise<{address: string, balance: number}>} Wallet info

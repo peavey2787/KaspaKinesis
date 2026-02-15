@@ -1,7 +1,6 @@
 "use client";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { KKGameEngine, GameEvent } from "@/kktp/kkGameEngine.js";
-import { kaspaPortal } from "@/kktp/engine/kaspa/kaspaPortal.js";
 
 type ChatMessage = {
   id: number;
@@ -106,18 +105,10 @@ export function RelayVisualizer() {
 
 
   // 1. Define how to fetch wallets as a reusable callback
-  const fetchWallets = useCallback(async (options?: {
-    networkId?: string;
-    rpcUrl?: string;
-  }) => {
-    const bootstrapWalletName = "__kk_wallets_bootstrap__";
-    const bootstrapPassword = "__kk_wallets_bootstrap_pw__";
-    const effectiveNetworkId = options?.networkId || networkId;
-    const effectiveRpcUrl = options?.rpcUrl;
-
+  const fetchWallets = useCallback(async () => {
     const listAndSet = async () => {
-      const list = await kaspaPortal.getAllWallets();
-      console.log("✅ [kaspaPortal] Wallets found:", list);
+      const list = await kkGame.getAllWallets();
+      console.log("✅ [kkGameEngine] Wallets found:", list);
       if (Array.isArray(list)) {
         const options = list
           .map((item: any, index: number) => {
@@ -134,47 +125,18 @@ export function RelayVisualizer() {
               value: filename,
             };
           })
-          .filter(
-            (option): option is WalletOption =>
-              option !== null && option.value !== bootstrapWalletName,
-          );
+          .filter((option): option is WalletOption => option !== null);
         setWallets(options as WalletOption[]);
       }
     };
 
     try {
-      console.log("📂 [kaspaPortal] Fetching wallet list...");
-      await kaspaPortal.init();
+      console.log("📂 [kkGameEngine] Fetching wallet list...");
       await listAndSet();
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (message.includes("Wallet not initialized")) {
-        try {
-          await kaspaPortal.connect({
-            networkId: effectiveNetworkId,
-            rpcUrl: effectiveRpcUrl,
-            startIntelligence: true,
-          });
-          await listAndSet();
-          return;
-        } catch (connectErr) {
-          console.error("❌ [kaspaPortal] Failed to connect for wallets:", connectErr);
-        }
-        try {
-          await kaspaPortal.createOrOpenWallet({
-            password: bootstrapPassword,
-            walletFilename: bootstrapWalletName,
-          });
-          await listAndSet();
-          return;
-        } catch (initErr) {
-          console.error("❌ [kaspaPortal] Failed to bootstrap wallet list:", initErr);
-          return;
-        }
-      }
-      console.error("❌ [kaspaPortal] Failed to list wallets:", err);
+      console.error("❌ [kkGameEngine] Failed to list wallets:", err);
     }
-  }, [networkId]);
+  }, [kkGame]);
 
   // 2. Main Boot Sequence
   useEffect(() => {
@@ -354,26 +316,85 @@ export function RelayVisualizer() {
     return `ws://${trimmed}`;
   }, []);
 
+  const probeRpcWebSocket = useCallback((url: string, timeoutMs = 4000) => {
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let timer: number | null = null;
+      let socket: WebSocket | null = null;
+
+      const cleanup = () => {
+        if (timer !== null) {
+          window.clearTimeout(timer);
+          timer = null;
+        }
+        if (socket) {
+          socket.onopen = null;
+          socket.onerror = null;
+          socket.onclose = null;
+          try {
+            if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) {
+              socket.close();
+            }
+          } catch {
+            // ignore close cleanup errors
+          }
+        }
+      };
+
+      try {
+        socket = new WebSocket(url);
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
+
+      timer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error(`Timed out connecting to ${url}`));
+      }, timeoutMs);
+
+      socket.onopen = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve();
+      };
+
+      socket.onerror = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error(`Unable to connect to ${url}`));
+      };
+
+      socket.onclose = (event) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error(`Connection closed while probing ${url} (code ${event.code})`));
+      };
+    });
+  }, []);
+
   const connectKaspa = useCallback(async () => {
     setError(null);
     setIsConnecting(true);
     try {
       const rpcUrl = resolveRpcUrl(rpcEndpoint);
-      await kaspaPortal.init();
-      await kaspaPortal.connect({
-        networkId,
-        rpcUrl,
-        startIntelligence: true,
-      });
+      if (rpcUrl) {
+        await probeRpcWebSocket(rpcUrl);
+      }
+      await fetchWallets();
       setIsConnected(true);
-      await fetchWallets({ networkId, rpcUrl });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to connect");
       setIsConnected(false);
     } finally {
       setIsConnecting(false);
     }
-  }, [fetchWallets, networkId, resolveRpcUrl, rpcEndpoint]);
+  }, [fetchWallets, probeRpcWebSocket, resolveRpcUrl, rpcEndpoint]);
 
   // 3. Modify your existing initWallet to refresh the list (in case they just created a new one)
   const initWallet = useCallback(async () => {
@@ -383,6 +404,8 @@ export function RelayVisualizer() {
       const result = await kkGame.init({
         password: walletPassword,
         walletName,
+        network: networkId,
+        rpcUrl: resolveRpcUrl(rpcEndpoint),
         onBalanceChange: (nextBalance: number) => {
           const normalized = normalizeBalance(nextBalance);
           if (normalized !== null) {
@@ -403,7 +426,7 @@ export function RelayVisualizer() {
     } finally {
       setIsInitializing(false);
     }
-  }, [walletPassword, walletName, fetchWallets, normalizeBalance]);
+  }, [walletPassword, walletName, networkId, rpcEndpoint, resolveRpcUrl, fetchWallets, normalizeBalance]);
 
   useEffect(() => {
     if (!isReady) return;

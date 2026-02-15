@@ -10,6 +10,7 @@
  */
 
 import { Logger, LogModule } from "../core/logger.js";
+import { broadcastMemberEvent } from "./parts/lobbyRoster.js";
 
 const log = Logger.create(LogModule.lobby.lobbyMessageHandler);
 
@@ -245,8 +246,18 @@ export class LobbyMessageHandler {
     // Host receives this when a member leaves voluntarily
     if (!this.lobbyManager.isHost) return;
 
-    const { pubSig, reason } = msg;
-    if (!pubSig) return;
+    let { pubSig, reason } = msg;
+    // Fallback: lookup by dmMailboxId if pubSig missing (legacy leave messages)
+    if (!pubSig && this.lobbyManager.lobby?.members) {
+      const member = Array.from(this.lobbyManager.lobby.members.values()).find(
+        (m) => m.dmMailboxId === dmMailboxId
+      );
+      pubSig = member?.pubSig;
+    }
+    if (!pubSig) {
+      log.warn("LobbyMessageHandler: LOBBY_LEAVE missing pubSig and could not resolve from dmMailboxId");
+      return;
+    }
 
     const member = this.lobbyManager.lobby?.members.get(pubSig);
     if (!member) return;
@@ -254,15 +265,43 @@ export class LobbyMessageHandler {
     // Remove from roster
     this.lobbyManager.lobby.members.delete(pubSig);
 
-    // Notify other members
+    // Reset inbound and outbound sequence for this peer's DM session so they can rejoin.
+    // When the peer leaves and rejoins, they create a fresh session with seq=0,
+    // but the host keeps the existing session. Without the inbound reset, the host would
+    // reject the rejoin request as a replay (seq 0 < expectedSeq). Without the outbound
+    // reset, the host would send the rejoin response with seq≥1, but the peer expects
+    // seq 0 and would buffer it forever, never completing the join.
     try {
-      await this.lobbyManager._broadcastMemberEvent("leave", { pubSig, reason });
+      const session = this.lobbyManager.sm?.getSession?.(dmMailboxId);
+      if (session?.sm?.kktp) {
+        const kktp = session.sm.kktp;
+        kktp.inboundSeq.BtoA = 0;
+        kktp.buffer.BtoA = [];
+        kktp.gapSince.BtoA = null;
+        kktp.outboundSeq = 0;
+        log.info("LobbyMessageHandler: Reset inbound/outbound seq for peer (rejoin-ready)", {
+          dmMailboxId: dmMailboxId?.slice(0, 16),
+        });
+      }
+    } catch (err) {
+      log.warn("LobbyMessageHandler: Failed to reset peer inbound seq (non-fatal)", {
+        dmMailboxId: dmMailboxId?.slice(0, 16),
+        error: err?.message,
+      });
+    }
+
+    // Notify other members (member already removed from roster)
+    try {
+      await broadcastMemberEvent(this.lobbyManager._ctx, "leave", {
+        ...member,
+        reason: reason || "Left voluntarily",
+      });
     } catch (err) {
       log.warn("LobbyMessageHandler: Failed to broadcast member leave", err);
     }
 
-    // Emit event
-    this.lobbyManager._onMemberLeave?.(pubSig, reason || "Left voluntarily");
+    // Emit event so UI updates
+    this.lobbyManager._ctx?.callbacks?.onMemberLeave?.(pubSig, reason || "Left voluntarily");
 
     log.info("LobbyMessageHandler: Member left", {
       pubSig: pubSig.slice(0, 16),

@@ -128,8 +128,16 @@ export async function acceptJoinRequest(ctx, dmMailboxId, request) {
     throw err;
   }
 
-  // Wait for UTXO refresh before broadcasting member event
-  await waitForUtxoRefresh(ctx);
+  // Wait for UTXO refresh before broadcasting only if we have recipients
+  const otherRecipients = [...ctx.lobby.members].filter(
+    ([p, m]) =>
+      m.role !== MEMBER_ROLES.HOST &&
+      p !== pubSig &&
+      m.dmMailboxId
+  );
+  if (otherRecipients.length > 0) {
+    await waitForUtxoRefresh(ctx, { waitForUtxos: true });
+  }
 
   // Broadcast member join to existing members (excluding the new member)
   try {
@@ -242,7 +250,7 @@ export async function processJoinQueue(ctx) {
         log.info("KKTP Lobby: Waiting for UTXO refresh before next join", {
           remainingInQueue: ctx.joinRequestQueue.length,
         });
-        await waitForUtxoRefresh(ctx);
+        await waitForUtxoRefresh(ctx, { waitForUtxos: true });
       }
     }
   } finally {
