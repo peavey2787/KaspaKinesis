@@ -162,6 +162,12 @@
       <button id="btn-test-2">Message Send/Receive</button>
       <button id="btn-test-3">Out-of-Order Delivery</button>
       <button id="btn-test-4">Buffer Overflow/Adversarial</button>
+      <button id="btn-test-5">Lobby Bi-directional</button>
+      <button id="btn-test-6">Peer Leaves</button>
+      <button id="btn-test-7">Host Disbands</button>
+      <button id="btn-test-8">Peer Rejoins</button>
+      <button id="btn-test-9">Replay Duplicate</button>
+      <button id="btn-test-10">Invalid SessionEnd</button>
     </div>
     <div id="loading" class="loading-overlay">
       <div class="spinner"></div>
@@ -177,6 +183,12 @@
       testMessageSendReceive,
       testOutOfOrderDelivery,
       testAdversarialBufferOverflow,
+      testLobbyBiDirectionalMessaging,
+      testLobbyPeerLeaves,
+      testLobbyHostDisbands,
+      testLobbyPeerRejoinAfterLeave,
+      testLobbyReplayDuplicateMessage,
+      testLobbyInvalidSessionEndRejected,
       runAllIntegrationTests,
     } from "./integration.test.js";
 
@@ -191,6 +203,12 @@
       testMessageSendReceive: "Message Send/Receive",
       testOutOfOrderDelivery: "Out-of-Order Delivery",
       testAdversarialBufferOverflow: "Buffer Overflow/Adversarial",
+      testLobbyBiDirectionalMessaging: "Lobby Bi-directional",
+      testLobbyPeerLeaves: "Peer Leaves",
+      testLobbyHostDisbands: "Host Disbands",
+      testLobbyPeerRejoinAfterLeave: "Peer Rejoins",
+      testLobbyReplayDuplicateMessage: "Replay Duplicate",
+      testLobbyInvalidSessionEndRejected: "Invalid SessionEnd",
     };
     const summaryState = new Map();
 
@@ -265,6 +283,12 @@
     document.getElementById("btn-test-2").onclick = async () => runSingle(testMessageSendReceive);
     document.getElementById("btn-test-3").onclick = async () => runSingle(testOutOfOrderDelivery);
     document.getElementById("btn-test-4").onclick = async () => runSingle(testAdversarialBufferOverflow);
+    document.getElementById("btn-test-5").onclick = async () => runSingle(testLobbyBiDirectionalMessaging);
+    document.getElementById("btn-test-6").onclick = async () => runSingle(testLobbyPeerLeaves);
+    document.getElementById("btn-test-7").onclick = async () => runSingle(testLobbyHostDisbands);
+    document.getElementById("btn-test-8").onclick = async () => runSingle(testLobbyPeerRejoinAfterLeave);
+    document.getElementById("btn-test-9").onclick = async () => runSingle(testLobbyReplayDuplicateMessage);
+    document.getElementById("btn-test-10").onclick = async () => runSingle(testLobbyInvalidSessionEndRejected);
 
     async function runSingle(fn) {
       resultsDiv.innerHTML += `<div>Running <b>${fn.name}</b>...</div>`;

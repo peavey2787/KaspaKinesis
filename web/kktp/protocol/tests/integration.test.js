@@ -15,7 +15,7 @@ async function ensurePortalReady() {
   await kaspaPortal.connect({ networkId: "testnet-10" });
   await kaspaPortal.identity.createOrOpenWallet({
     password: TEST_WALLET_PASSWORD,
-    filename: "kktp-integration-test"
+    filename: "kktp-integration-test",
   });
   _adapter = new KaspaAdapter(kaspaPortal);
   _portalInitDone = true;
@@ -33,7 +33,11 @@ function getAdapter() {
  * Helper: Creates real, signed discovery and response anchors
  * utilizing the Portal and Protocol facades.
  */
-async function createAnchors() {
+async function createAnchors({
+  initiatorKeyIndex = 0,
+  responderKeyIndex = 1,
+  metaOverride = {},
+} = {}) {
   await ensurePortalReady();
 
   // Required meta fields for KKTP anchors
@@ -41,15 +45,25 @@ async function createAnchors() {
     game: "integration-test",
     version: "1.0.0",
     upTime: 3600,
+    ...metaOverride,
   };
 
   // Use sessionManager to access the protocol - it creates state machines internally
   // We need to create our own state machines for testing
-  const initiatorSm = new KKTPStateMachine(getAdapter(), true, 0);
-  const responderSm = new KKTPStateMachine(getAdapter(), false, 1);
+  const initiatorSm = new KKTPStateMachine(
+    getAdapter(),
+    true,
+    initiatorKeyIndex,
+  );
+  const responderSm = new KKTPStateMachine(
+    getAdapter(),
+    false,
+    responderKeyIndex,
+  );
 
   // Generate keys for initiator
-  const initiatorKeys = await getAdapter().generateIdentityKeys(0);
+  const initiatorKeys =
+    await getAdapter().generateIdentityKeys(initiatorKeyIndex);
   initiatorSm.kktp.myDhPriv = initiatorKeys.dh.privateKey;
   initiatorSm.kktp.myPrivSig = initiatorKeys.sig.privateKey;
   initiatorSm.kktp.myPubSig = initiatorKeys.sig.publicKey;
@@ -65,14 +79,19 @@ async function createAnchors() {
   });
 
   // Sign the discovery
-  const { canonicalize, prepareForSigning } = await import("../integrity/canonical.js");
+  const { canonicalize, prepareForSigning } =
+    await import("../integrity/canonical.js");
   const discoveryBody = canonicalize(
-    prepareForSigning(discovery, { omitKeys: ["sig"], excludeMeta: true })
+    prepareForSigning(discovery, { omitKeys: ["sig"], excludeMeta: true }),
   );
-  discovery.sig = await getAdapter().signMessage(initiatorKeys.sig.privateKey, discoveryBody);
+  discovery.sig = await getAdapter().signMessage(
+    initiatorKeys.sig.privateKey,
+    discoveryBody,
+  );
 
   // Generate keys for responder
-  const responderKeys = await getAdapter().generateIdentityKeys(1);
+  const responderKeys =
+    await getAdapter().generateIdentityKeys(responderKeyIndex);
   responderSm.kktp.myDhPriv = responderKeys.dh.privateKey;
   responderSm.kktp.myPrivSig = responderKeys.sig.privateKey;
   responderSm.kktp.myPubSig = responderKeys.sig.publicKey;
@@ -85,39 +104,88 @@ async function createAnchors() {
 
   // Sign the response
   const responseBody = canonicalize(
-    prepareForSigning(response, { omitKeys: ["sig_resp"], excludeMeta: true })
+    prepareForSigning(response, { omitKeys: ["sig_resp"], excludeMeta: true }),
   );
-  response.sig_resp = await getAdapter().signMessage(responderKeys.sig.privateKey, responseBody);
+  response.sig_resp = await getAdapter().signMessage(
+    responderKeys.sig.privateKey,
+    responseBody,
+  );
 
   return {
     discovery,
     response,
     initiatorDhPriv: initiatorKeys.dh.privateKey,
     responderDhPriv: responderKeys.dh.privateKey,
+    initiatorKeys,
+    responderKeys,
+    initiatorKeyIndex,
+    responderKeyIndex,
   };
+}
+
+async function createActiveSession(options = {}) {
+  const {
+    discovery,
+    response,
+    initiatorDhPriv,
+    responderDhPriv,
+    initiatorKeys,
+    responderKeys,
+    initiatorKeyIndex,
+    responderKeyIndex,
+  } = await createAnchors(options);
+
+  const initiator = new KKTPStateMachine(getAdapter(), true, initiatorKeyIndex);
+  const responder = new KKTPStateMachine(
+    getAdapter(),
+    false,
+    responderKeyIndex,
+  );
+
+  initiator.kktp.myDhPriv = initiatorDhPriv;
+  responder.kktp.myDhPriv = responderDhPriv;
+
+  await initiator.connect(discovery, response);
+  await responder.connect(discovery, response);
+
+  return {
+    discovery,
+    response,
+    initiator,
+    responder,
+    initiatorKeys,
+    responderKeys,
+  };
+}
+
+async function createSignedSessionEndAnchor({
+  sid,
+  pubSig,
+  privateKey,
+  reason,
+}) {
+  const { AnchorFactory } = await import("../integrity/anchorFactory.js");
+  const { canonicalize, prepareForSigning } =
+    await import("../integrity/canonical.js");
+
+  const factory = new AnchorFactory(getAdapter());
+  const anchor = await factory.createSessionEndAnchor(sid, pubSig, reason);
+  const body = canonicalize(
+    prepareForSigning(anchor, { omitKeys: ["sig"], excludeMeta: true }),
+  );
+  anchor.sig = await getAdapter().signMessage(privateKey, body);
+  return { anchor, body };
 }
 
 /**
  * 1. End-to-End Session Establishment
  */
 export async function testSessionEstablishment(log = console.log) {
-  const { discovery, response, initiatorDhPriv, responderDhPriv } =
-    await createAnchors();
+  const { discovery, initiator, responder } = await createActiveSession();
 
   log(`SID: ${discovery.sid}`, "crypto");
 
-  const initiator = new KKTPStateMachine(getAdapter(), true, 0);
-  const responder = new KKTPStateMachine(getAdapter(), false, 1);
-
-  initiator.kktp.myDhPriv = initiatorDhPriv;
-  responder.kktp.myDhPriv = responderDhPriv;
-
-  log("Initiator connecting...", "info");
-  await initiator.connect(discovery, response);
   log(`Initiator state: ${initiator.state}`, "info");
-
-  log("Responder connecting...", "info");
-  await responder.connect(discovery, response);
   log(`Responder state: ${responder.state}`, "info");
 
   log(`Mailbox ID: ${initiator.kktp.mailboxId}`, "crypto");
@@ -138,23 +206,11 @@ export async function testSessionEstablishment(log = console.log) {
  * 2. Message Send/Receive (Encryption/Decryption Test)
  */
 export async function testMessageSendReceive(log = console.log) {
-  const { discovery, response, initiatorDhPriv, responderDhPriv } =
-    await createAnchors();
+  const { discovery, initiator, responder } = await createActiveSession();
 
   log(`SID: ${discovery.sid}`, "crypto");
 
-  const initiator = new KKTPStateMachine(getAdapter(), true, 0);
-  const responder = new KKTPStateMachine(getAdapter(), false, 1);
-
-  initiator.kktp.myDhPriv = initiatorDhPriv;
-  responder.kktp.myDhPriv = responderDhPriv;
-
-  log("Initiator connecting...", "info");
-  await initiator.connect(discovery, response);
   log(`Initiator state: ${initiator.state}`, "info");
-
-  log("Responder connecting...", "info");
-  await responder.connect(discovery, response);
   log(`Responder state: ${responder.state}`, "info");
 
   log(`Mailbox ID: ${initiator.kktp.mailboxId}`, "crypto");
@@ -189,23 +245,11 @@ export async function testMessageSendReceive(log = console.log) {
  * 3. Out-of-Order Delivery
  */
 export async function testOutOfOrderDelivery(log = console.log) {
-  const { discovery, response, initiatorDhPriv, responderDhPriv } =
-    await createAnchors();
+  const { discovery, initiator, responder } = await createActiveSession();
 
   log(`SID: ${discovery.sid}`, "crypto");
 
-  const initiator = new KKTPStateMachine(getAdapter(), true, 0);
-  const responder = new KKTPStateMachine(getAdapter(), false, 1);
-
-  initiator.kktp.myDhPriv = initiatorDhPriv;
-  responder.kktp.myDhPriv = responderDhPriv;
-
-  log("Initiator connecting...", "info");
-  await initiator.connect(discovery, response);
   log(`Initiator state: ${initiator.state}`, "info");
-
-  log("Responder connecting...", "info");
-  await responder.connect(discovery, response);
   log(`Responder state: ${responder.state}`, "info");
 
   log(`Mailbox ID: ${initiator.kktp.mailboxId}`, "crypto");
@@ -236,23 +280,11 @@ export async function testOutOfOrderDelivery(log = console.log) {
  * 4. Buffer Overflow/Adversarial
  */
 export async function testAdversarialBufferOverflow(log = console.log) {
-  const { discovery, response, initiatorDhPriv, responderDhPriv } =
-    await createAnchors();
+  const { discovery, initiator, responder } = await createActiveSession();
 
   log(`SID: ${discovery.sid}`, "crypto");
 
-  const initiator = new KKTPStateMachine(getAdapter(), true, 0);
-  const responder = new KKTPStateMachine(getAdapter(), false, 1);
-
-  initiator.kktp.myDhPriv = initiatorDhPriv;
-  responder.kktp.myDhPriv = responderDhPriv;
-
-  log("Initiator connecting...", "info");
-  await initiator.connect(discovery, response);
   log(`Initiator state: ${initiator.state}`, "info");
-
-  log("Responder connecting...", "info");
-  await responder.connect(discovery, response);
   log(`Responder state: ${responder.state}`, "info");
 
   log(`Mailbox ID: ${initiator.kktp.mailboxId}`, "crypto");
@@ -289,6 +321,189 @@ export async function testAdversarialBufferOverflow(log = console.log) {
 }
 
 /**
+ * 5. Basic Lobby: Bi-directional chat exchange
+ */
+export async function testLobbyBiDirectionalMessaging(log = console.log) {
+  const { discovery, initiator, responder } = await createActiveSession();
+
+  log(`SID: ${discovery.sid}`, "crypto");
+  const aMsg = JSON.parse(initiator.sendMessage("hello from host"));
+  const bOut = responder.receiveMessage(aMsg);
+  if (!bOut.includes("hello from host")) {
+    throw new Error("Responder did not receive host message");
+  }
+
+  const bMsg = JSON.parse(responder.sendMessage("hello from peer"));
+  const aOut = initiator.receiveMessage(bMsg);
+  if (!aOut.includes("hello from peer")) {
+    throw new Error("Initiator did not receive peer message");
+  }
+
+  log("Bi-directional lobby messaging successful", "success");
+}
+
+/**
+ * 6. Basic Lobby: Peer leaves session
+ */
+export async function testLobbyPeerLeaves(log = console.log) {
+  const { discovery, initiator, responder, responderKeys } =
+    await createActiveSession();
+  const { anchor, body } = await createSignedSessionEndAnchor({
+    sid: discovery.sid,
+    pubSig: responder.kktp.myPubSig,
+    privateKey: responderKeys.sig.privateKey,
+    reason: "peer_left",
+  });
+
+  const valid = await getAdapter().verifyMessage(
+    anchor.pub_sig,
+    body,
+    anchor.sig,
+  );
+  if (!valid) {
+    throw new Error("Session end signature verification failed (peer leave)");
+  }
+
+  responder.terminate();
+  initiator.terminate();
+
+  if (
+    responder.state !== KKTP_STATES.CLOSED ||
+    initiator.state !== KKTP_STATES.CLOSED
+  ) {
+    throw new Error("Sessions did not transition to CLOSED after peer leave");
+  }
+
+  log("Peer leave session flow successful", "success");
+}
+
+/**
+ * 7. Basic Lobby: Host disbands session
+ */
+export async function testLobbyHostDisbands(log = console.log) {
+  const { discovery, initiator, responder, initiatorKeys } =
+    await createActiveSession();
+  const { anchor, body } = await createSignedSessionEndAnchor({
+    sid: discovery.sid,
+    pubSig: initiator.kktp.myPubSig,
+    privateKey: initiatorKeys.sig.privateKey,
+    reason: "host_disband",
+  });
+
+  const valid = await getAdapter().verifyMessage(
+    anchor.pub_sig,
+    body,
+    anchor.sig,
+  );
+  if (!valid) {
+    throw new Error("Session end signature verification failed (host disband)");
+  }
+
+  initiator.terminate();
+  responder.terminate();
+
+  if (
+    initiator.state !== KKTP_STATES.CLOSED ||
+    responder.state !== KKTP_STATES.CLOSED
+  ) {
+    throw new Error("Sessions did not transition to CLOSED after host disband");
+  }
+
+  log("Host disband flow successful", "success");
+}
+
+/**
+ * 8. Basic Lobby: Peer rejoins after leaving
+ */
+export async function testLobbyPeerRejoinAfterLeave(log = console.log) {
+  const first = await createActiveSession({
+    initiatorKeyIndex: 0,
+    responderKeyIndex: 1,
+    metaOverride: { game: "integration-test-lobby-1" },
+  });
+  const firstMailboxId = first.initiator.kktp.mailboxId;
+
+  first.initiator.terminate();
+  first.responder.terminate();
+
+  const second = await createActiveSession({
+    initiatorKeyIndex: 2,
+    responderKeyIndex: 3,
+    metaOverride: { game: "integration-test-lobby-2" },
+  });
+  const secondMailboxId = second.initiator.kktp.mailboxId;
+
+  if (!firstMailboxId || !secondMailboxId) {
+    throw new Error("Missing mailboxId during rejoin flow");
+  }
+  if (firstMailboxId === secondMailboxId) {
+    throw new Error("Rejoin should produce a new mailboxId");
+  }
+
+  log(`Rejoined mailboxId: ${secondMailboxId}`, "crypto");
+  log("Peer rejoin flow successful", "success");
+}
+
+/**
+ * 9. Basic Lobby: Replay protection (duplicate message)
+ */
+export async function testLobbyReplayDuplicateMessage(log = console.log) {
+  const { initiator, responder } = await createActiveSession();
+  const msg = JSON.parse(initiator.sendMessage("one-time"));
+
+  const first = responder.receiveMessage(msg);
+  if (!first.includes("one-time")) {
+    throw new Error("Initial message was not delivered");
+  }
+
+  const second = responder.receiveMessage(msg);
+  if (second.length !== 0) {
+    throw new Error("Replay duplicate should be rejected");
+  }
+
+  log("Replay protection validated", "success");
+}
+
+/**
+ * 10. Basic Lobby: Invalid session_end signature rejected
+ */
+export async function testLobbyInvalidSessionEndRejected(log = console.log) {
+  const { discovery, initiator, responder, initiatorKeys } =
+    await createActiveSession();
+  const { anchor, body } = await createSignedSessionEndAnchor({
+    sid: discovery.sid,
+    pubSig: initiator.kktp.myPubSig,
+    privateKey: initiatorKeys.sig.privateKey,
+    reason: "tampered_end",
+  });
+
+  // mutate the anchor and re‑compute the canonical body before verifying
+  anchor.reason = "tampered_end_modified";
+  const { canonicalize, prepareForSigning } =
+    await import("../integrity/canonical.js");
+  const tamperedBody = canonicalize(
+    prepareForSigning(anchor, { omitKeys: ["sig"], excludeMeta: true }),
+  );
+  const valid = await getAdapter().verifyMessage(
+    anchor.pub_sig,
+    tamperedBody,
+    anchor.sig,
+  );
+  if (valid) {
+    throw new Error("Tampered session_end should fail signature validation");
+  }
+
+  if (
+    initiator.state !== KKTP_STATES.ACTIVE ||
+    responder.state !== KKTP_STATES.ACTIVE
+  ) {
+    throw new Error("State mutated unexpectedly on invalid session_end");
+  }
+
+  log("Invalid session_end rejection validated", "success");
+}
+
+/**
  * Minimal test runner (browser or Node)
  */
 export async function runAllIntegrationTests(log = console.log) {
@@ -297,6 +512,12 @@ export async function runAllIntegrationTests(log = console.log) {
     testMessageSendReceive,
     testOutOfOrderDelivery,
     testAdversarialBufferOverflow,
+    testLobbyBiDirectionalMessaging,
+    testLobbyPeerLeaves,
+    testLobbyHostDisbands,
+    testLobbyPeerRejoinAfterLeave,
+    testLobbyReplayDuplicateMessage,
+    testLobbyInvalidSessionEndRejected,
   ];
   let results = [];
   for (const fn of tests) {
