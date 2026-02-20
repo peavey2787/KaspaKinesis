@@ -1,5 +1,5 @@
 /**
- * UtxoManager.js - Event-driven UTXO management with pre-split pool
+ * utxoManager.js - Event-driven UTXO management with pre-split pool
  *
  * Key design principles:
  * - ZERO network fetches during prepareForGame() - instant check
@@ -10,7 +10,7 @@
 
 import { Logger, LogModule } from "../../core/logger.js";
 import { BLOCKCHAIN } from "../../core/constants.js";
-import { UtxoPool, PoolEvent } from "./UtxoPool.js";
+import { UtxoPool, PoolEvent } from "./utxoPool.js";
 
 const log = Logger.create(LogModule.anchor.utxoManager);
 

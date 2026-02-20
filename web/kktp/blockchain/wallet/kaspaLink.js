@@ -1,5 +1,5 @@
 /**
- * KaspaLink.js - Adapter bridge
+ * kaspaLink.js - Adapter bridge
  */
 
 export class KaspaLink {

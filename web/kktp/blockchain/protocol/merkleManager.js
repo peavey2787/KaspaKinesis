@@ -1,5 +1,5 @@
 /**
- * MerkleManager.js - Merkle tree wrapper
+ * merkleManager.js - Merkle tree wrapper
  */
 
 import { GameMerkleTree } from "../../core/merkleTree.js";

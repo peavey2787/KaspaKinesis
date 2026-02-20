@@ -1,5 +1,5 @@
 /**
- * VrfManager.js - Stateful VRF chain with HMAC-SHA256 + recursive folding
+ * vrfManager.js - Stateful VRF chain with HMAC-SHA256 + recursive folding
  *
  * Each move's randomness is cryptographically chained to the previous one:
  *   VRF_n = SHA256( fold( HMAC-SHA256(Key=VRF_{n-1}, Data=MoveData+Entropy), EntropyHash, {seed} ) )

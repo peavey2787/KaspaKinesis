@@ -1,5 +1,5 @@
 /**
- * StateSerializer.js - State serialization
+ * stateSerializer.js - State serialization
  */
 
 export class StateSerializer {

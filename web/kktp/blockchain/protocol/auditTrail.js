@@ -1,5 +1,5 @@
 /**
- * AuditTrail.js - Audit/export data builder
+ * auditTrail.js - Audit/export data builder
  */
 
 import { ANCHOR, BLOCKCHAIN, CODE_TO_ACTION } from "../../core/constants.js";

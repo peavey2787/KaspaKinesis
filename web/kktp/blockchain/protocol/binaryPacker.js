@@ -1,5 +1,5 @@
 /**
- * BinaryPacker.js - Binary anchor packing/unpacking utilities (v5 Union Protocol)
+ * binaryPacker.js - Binary anchor packing/unpacking utilities (v5 Union Protocol)
  *
  * Action code 1 (MOVE) → 16-byte extended packet with X/Y/Z.
  * All other action codes → 8-byte standard packet.

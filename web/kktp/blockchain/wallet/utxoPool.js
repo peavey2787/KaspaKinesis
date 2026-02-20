@@ -1,5 +1,5 @@
 /**
- * UtxoPool.js - Event-driven UTXO pool for zero-delay game start
+ * utxoPool.js - Event-driven UTXO pool for zero-delay game start
  *
  * Single responsibility: track a pool of pre-split UTXOs in memory.
  * No network fetches during getAvailable() - pure in-memory lookup.

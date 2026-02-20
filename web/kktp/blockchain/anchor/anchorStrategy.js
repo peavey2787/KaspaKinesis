@@ -1,5 +1,5 @@
 /**
- * AnchorStrategy.js - Three-anchor orchestration
+ * anchorStrategy.js - Three-anchor orchestration
  */
 
 import { Logger, LogModule } from "../../core/logger.js";

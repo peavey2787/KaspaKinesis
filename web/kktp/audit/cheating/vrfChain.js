@@ -19,7 +19,7 @@ import { ACTION_TO_CODE, ANCHOR, MOVE_ACTION_CODE } from "../../core/constants.j
 import { fold } from "../../engine/kaspa/vrf/core/folding.js";
 import { addReason, addWarning } from "./utils.js";
 
-/** Size constants — must match VrfManager.js exactly */
+/** Size constants — must match vrfManager.js exactly */
 const VRF_STATE_SIZE = 32;
 const NIST_SIZE = 32;
 const BTC_SIZE = 32;

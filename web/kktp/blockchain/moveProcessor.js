@@ -9,16 +9,16 @@ import {
   MSG_TYPE, ACTION_TO_CODE, ACTION_CODE, ANCHOR,
   MOVE_ACTION_CODE, encodeCoord14, buildActionMaps,
 } from "../core/constants.js";
-import { KaspaLink } from "./wallet/KaspaLink.js";
-import { UtxoManager } from "./wallet/UtxoManager.js";
-import { EntropyProvider } from "./crypto/EntropyProvider.js";
-import { VrfManager } from "./crypto/VrfManager.js";
-import { BinaryPacker } from "./protocol/BinaryPacker.js";
-import { MerkleManager } from "./protocol/MerkleManager.js";
-import { MoveVault } from "./protocol/MoveVault.js";
-import { StateSerializer } from "./protocol/StateSerializer.js";
-import { AuditTrail } from "./protocol/AuditTrail.js";
-import { AnchorStrategy } from "./anchor/AnchorStrategy.js";
+import { KaspaLink } from "./wallet/kaspaLink.js";
+import { UtxoManager } from "./wallet/utxoManager.js";
+import { EntropyProvider } from "./crypto/entropyProvider.js";
+import { VrfManager } from "./crypto/vrfManager.js";
+import { BinaryPacker } from "./protocol/binaryPacker.js";
+import { MerkleManager } from "./protocol/merkleManager.js";
+import { MoveVault } from "./protocol/moveVault.js";
+import { StateSerializer } from "./protocol/stateSerializer.js";
+import { AuditTrail } from "./protocol/auditTrail.js";
+import { AnchorStrategy } from "./anchor/anchorStrategy.js";
 
 const log = Logger.create(LogModule.anchor.moveProcessor);
 

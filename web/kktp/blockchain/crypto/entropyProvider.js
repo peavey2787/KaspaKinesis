@@ -1,5 +1,5 @@
 /**
- * EntropyProvider.js - Block hash subscription and entropy sources
+ * entropyProvider.js - Block hash subscription and entropy sources
  */
 
 import { Logger, LogModule } from "../../core/logger.js";

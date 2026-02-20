@@ -1,5 +1,5 @@
 /**
- * MoveVault.js - Move and proof storage
+ * moveVault.js - Move and proof storage
  */
 
 export class MoveVault {
