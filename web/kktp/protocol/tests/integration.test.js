@@ -1,6 +1,6 @@
 import { KKTPStateMachine, KKTP_STATES } from "../sessions/stateMachine.js";
 import { KaspaAdapter } from "../../adapters/kaspaAdapter.js";
-import { kaspaPortal } from "@/kktp/engine/kaspa/kaspaPortal.js";
+import { kaspaPortal } from "../../engine/kaspa/kaspaPortal.js";
 
 const TEST_WALLET_PASSWORD = "integration-test-password";
 

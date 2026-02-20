@@ -5,22 +5,26 @@ import { blake2b } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
 
 /**
  * Computes VRF input hash per §6.1: H(pub_sig || pub_dh || sid)
- * Hashing prevents canonicalization attacks from string concatenation.
+ * Hardened VRF Input Hash with Domain Separation.
+ * Prevents "Length Extension" and "Canonicalization" attacks.
  * @param {...string} hexStrings - Hex-encoded key components
  * @returns {string} Hex-encoded 32-byte Blake2b hash
  */
 function computeVrfInputHash(...hexStrings) {
-  const totalLen = hexStrings.reduce((sum, h) => sum + h.length / 2, 0);
-  const combined = new Uint8Array(totalLen);
+  const blake = blake2b.create({ dkLen: 32 });
+  // Add a Domain Separator to distinguish VRF inputs from other engine hashes
+  blake.update(new TextEncoder().encode("KKTP-VRF-V1")); 
 
-  let offset = 0;
   for (const hex of hexStrings) {
-    const bytes = hexToBytes(hex);
-    combined.set(bytes, offset);
-    offset += bytes.length;
+    const bytes = hexToBytes(hex.toLowerCase());
+    // Length-prefixing each component: [4-byte length][data]
+    const lenBuf = new ArrayBuffer(4);
+    new DataView(lenBuf).setUint32(0, bytes.length, true);
+    blake.update(new Uint8Array(lenBuf));
+    blake.update(bytes);
   }
 
-  return bytesToHex(blake2b(combined, { dkLen: 32 }));
+  return bytesToHex(blake.digest());
 }
 
 /**
@@ -30,7 +34,7 @@ function computeVrfInputHash(...hexStrings) {
  */
 export class AnchorFactory {
   /**
-  * @param {import('../../adapters/kaspaAdapter.js').KaspaAdapter} adapter - Network adapter for crypto operations
+   * @param {import('../../adapters/kaspaAdapter.js').KaspaAdapter} adapter - Network adapter for crypto operations
    */
   constructor(adapter) {
     if (!adapter) {
@@ -44,36 +48,36 @@ export class AnchorFactory {
    * Per §6.1: VRF is optional
    */
   async createDiscovery({ meta, sig, dh }) {
-
-    // Primary entropy: VRF via adapter
     let sid = null;
+
+    // 1. Primary: Full VRF Randomness
     try {
       const vrfHex = await this._adapter.generateFullRandomness();
-      if (typeof vrfHex === "string" && vrfHex.length >= 64) {
-        sid = vrfHex.slice(0, 64).toLowerCase();
-      }
+      if (vrfHex) sid = this._finalizeSid(vrfHex, sig.publicKey);
     } catch {
-      // ignore
+      /* move to next tier */
     }
 
-    // Secondary entropy: partial VRF via adapter
+    // 2. Secondary: Partial VRF
     if (!sid) {
       try {
         const vrfHex = await this._adapter.generatePartialRandomness();
-        if (typeof vrfHex === "string" && vrfHex.length >= 64) {
-          sid = vrfHex.slice(0, 64).toLowerCase();
-        }
+        if (vrfHex) sid = this._finalizeSid(vrfHex, sig.publicKey);
       } catch {
-        // ignore
+        /* move to next tier */
       }
     }
 
-    // Fallback: randomUUID hashed to 32 bytes
+    // 3. Fallback: Network Hash + Identity
     if (!sid) {
-      const uuid = crypto.randomUUID();
-      sid = bytesToHex(
-        blake2b(new TextEncoder().encode(uuid), { dkLen: 32 }),
-      );
+      try {
+        const latestBlock = await this._adapter.getLatestBlock();
+        sid = this._finalizeSid(latestBlock.hash, sig.publicKey);
+      } catch (e) {
+        // Emergency: Timestamp + Random + Identity
+        const emergencySalt = `${Date.now()}-${Math.random()}`;
+        sid = this._finalizeSid(emergencySalt, sig.publicKey);
+      }
     }
 
     // 1. Build the base object with null VRF placeholders
@@ -81,7 +85,8 @@ export class AnchorFactory {
     const normalizedMeta = {
       game: meta.game || "Unknown",
       version: meta.version || "1.0.0",
-      expected_uptime_seconds: meta.expected_uptime_seconds || meta.upTime || 3600,
+      expected_uptime_seconds:
+        meta.expected_uptime_seconds || meta.upTime || 3600,
     };
 
     // Preserve lobby fields (lobby, lobby_name, max_members) for group sessions
@@ -170,15 +175,22 @@ export class AnchorFactory {
    * Per §5.4: Message anchors MUST include sid
    */
   async createMessage(sid, mailboxId, direction, seq, plaintext, sessionKey) {
+    // SECURITY TWEAK: Never use a raw session key for every message.
+    // Derive a unique message-key from the sessionKey + seq + direction.
+    const messageInfo = new TextEncoder().encode(`msg-${direction}-${seq}`);
+    const messageKey = await this._deriveMessageKey(sessionKey, messageInfo);
+
     const nonce = window.crypto.getRandomValues(new Uint8Array(24));
     const aad = constructAAD(mailboxId, direction, seq);
-    const chacha = xchacha20poly1305(sessionKey, nonce, aad);
+
+    // xchacha20poly1305 is the 2026 standard for high-speed P2P encryption
+    const chacha = xchacha20poly1305(messageKey, nonce, aad);
     const ciphertext = chacha.encrypt(new TextEncoder().encode(plaintext));
 
     return {
       type: "msg",
       version: 1,
-      sid: sid,
+      sid: sid.toLowerCase(),
       mailbox_id: mailboxId,
       direction: direction,
       seq: Number(seq),
@@ -204,5 +216,26 @@ export class AnchorFactory {
       reason: reason,
     };
     return anchor;
+  }
+
+  /**
+   * Internal helper to ensure every SID is uniquely bound to the player's identity
+   * and formatted correctly for the Kaspa Kinesis protocol.
+   */
+  _finalizeSid(rawEntropy, publicKey) {
+    const combined = `${rawEntropy.toLowerCase()}-${publicKey.toLowerCase()}`;
+    return bytesToHex(
+      blake2b(new TextEncoder().encode(combined), { dkLen: 32 }),
+    ).toLowerCase();
+  }
+
+  /**
+   * Internal helper to derive a unique message key from the session key, sequence number, and direction.
+   * This ensures that each message has a distinct encryption key, enhancing security.
+   */
+  async _deriveMessageKey(baseKey, info) {
+    // Simplified HKDF-style derivation for the engine
+    const source = new Uint8Array([...baseKey, ...info]);
+    return blake2b(source, { dkLen: 32 });
   }
 }
