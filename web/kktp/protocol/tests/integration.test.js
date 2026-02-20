@@ -105,7 +105,6 @@ export async function testSessionEstablishment(log = console.log) {
     await createAnchors();
 
   log(`SID: ${discovery.sid}`, "crypto");
-  log(`Mailbox ID: ${discovery.mailboxId}`, "crypto");
 
   const initiator = new KKTPStateMachine(getAdapter(), true, 0);
   const responder = new KKTPStateMachine(getAdapter(), false, 1);
@@ -120,6 +119,8 @@ export async function testSessionEstablishment(log = console.log) {
   log("Responder connecting...", "info");
   await responder.connect(discovery, response);
   log(`Responder state: ${responder.state}`, "info");
+
+  log(`Mailbox ID: ${initiator.kktp.mailboxId}`, "crypto");
 
   if (
     initiator.state !== KKTP_STATES.ACTIVE ||
@@ -141,7 +142,6 @@ export async function testMessageSendReceive(log = console.log) {
     await createAnchors();
 
   log(`SID: ${discovery.sid}`, "crypto");
-  log(`Mailbox ID: ${discovery.mailboxId}`, "crypto");
 
   const initiator = new KKTPStateMachine(getAdapter(), true, 0);
   const responder = new KKTPStateMachine(getAdapter(), false, 1);
@@ -156,6 +156,8 @@ export async function testMessageSendReceive(log = console.log) {
   log("Responder connecting...", "info");
   await responder.connect(discovery, response);
   log(`Responder state: ${responder.state}`, "info");
+
+  log(`Mailbox ID: ${initiator.kktp.mailboxId}`, "crypto");
 
   const plaintext = "Secret Handshake";
   const msgStr = initiator.sendMessage(plaintext);
@@ -191,7 +193,6 @@ export async function testOutOfOrderDelivery(log = console.log) {
     await createAnchors();
 
   log(`SID: ${discovery.sid}`, "crypto");
-  log(`Mailbox ID: ${discovery.mailboxId}`, "crypto");
 
   const initiator = new KKTPStateMachine(getAdapter(), true, 0);
   const responder = new KKTPStateMachine(getAdapter(), false, 1);
@@ -206,6 +207,8 @@ export async function testOutOfOrderDelivery(log = console.log) {
   log("Responder connecting...", "info");
   await responder.connect(discovery, response);
   log(`Responder state: ${responder.state}`, "info");
+
+  log(`Mailbox ID: ${initiator.kktp.mailboxId}`, "crypto");
 
   // Send 3 messages, out of order
   const msg1 = JSON.parse(initiator.sendMessage("msg1"));
@@ -237,7 +240,6 @@ export async function testAdversarialBufferOverflow(log = console.log) {
     await createAnchors();
 
   log(`SID: ${discovery.sid}`, "crypto");
-  log(`Mailbox ID: ${discovery.mailboxId}`, "crypto");
 
   const initiator = new KKTPStateMachine(getAdapter(), true, 0);
   const responder = new KKTPStateMachine(getAdapter(), false, 1);
@@ -252,6 +254,8 @@ export async function testAdversarialBufferOverflow(log = console.log) {
   log("Responder connecting...", "info");
   await responder.connect(discovery, response);
   log(`Responder state: ${responder.state}`, "info");
+
+  log(`Mailbox ID: ${initiator.kktp.mailboxId}`, "crypto");
 
   responder.kktp.maxBufferSize = 3;
   // Send 4 out-of-order messages (all seq > 1)

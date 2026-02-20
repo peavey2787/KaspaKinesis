@@ -33090,7 +33090,7 @@ __name(hmacSha256, "hmacSha256");
 // kktp/blockchain/moveProcessor.js
 init_constants();
 
-// kktp/blockchain/wallet/KaspaLink.js
+// kktp/blockchain/wallet/kaspaLink.js
 var _KaspaLink = class _KaspaLink {
   constructor(adapter = null) {
     this._adapter = adapter;
@@ -33166,10 +33166,10 @@ var _KaspaLink = class _KaspaLink {
 __name(_KaspaLink, "KaspaLink");
 var KaspaLink = _KaspaLink;
 
-// kktp/blockchain/wallet/UtxoManager.js
+// kktp/blockchain/wallet/utxoManager.js
 init_constants();
 
-// kktp/blockchain/wallet/UtxoPool.js
+// kktp/blockchain/wallet/utxoPool.js
 init_constants();
 var log15 = Logger.create(LogModule.anchor.utxoPool);
 var UtxoState = {
@@ -33443,7 +33443,7 @@ var _UtxoPool = class _UtxoPool {
 __name(_UtxoPool, "UtxoPool");
 var UtxoPool = _UtxoPool;
 
-// kktp/blockchain/wallet/UtxoManager.js
+// kktp/blockchain/wallet/utxoManager.js
 var log16 = Logger.create(LogModule.anchor.utxoManager);
 var _UtxoManager = class _UtxoManager {
   constructor({ kaspaLink, onEvent } = {}) {
@@ -33840,7 +33840,7 @@ var _UtxoManager = class _UtxoManager {
 __name(_UtxoManager, "UtxoManager");
 var UtxoManager = _UtxoManager;
 
-// kktp/blockchain/crypto/EntropyProvider.js
+// kktp/blockchain/crypto/entropyProvider.js
 var log17 = Logger.create(LogModule.anchor.vrfOperations);
 var _EntropyProvider = class _EntropyProvider {
   constructor({ kaspaLink, sessionController } = {}) {
@@ -33939,7 +33939,7 @@ var _EntropyProvider = class _EntropyProvider {
 __name(_EntropyProvider, "EntropyProvider");
 var EntropyProvider = _EntropyProvider;
 
-// kktp/blockchain/crypto/VrfManager.js
+// kktp/blockchain/crypto/vrfManager.js
 init_constants();
 var log18 = Logger.create(LogModule.anchor.vrfOperations);
 var VRF_STATE_SIZE = 32;
@@ -34173,7 +34173,7 @@ function _padOrTruncate(bytes, targetLength) {
 }
 __name(_padOrTruncate, "_padOrTruncate");
 
-// kktp/blockchain/protocol/BinaryPacker.js
+// kktp/blockchain/protocol/binaryPacker.js
 init_constants();
 var _BinaryPacker = class _BinaryPacker {
   /**
@@ -34550,7 +34550,7 @@ var _GameMerkleTree = class _GameMerkleTree {
 __name(_GameMerkleTree, "GameMerkleTree");
 var GameMerkleTree = _GameMerkleTree;
 
-// kktp/blockchain/protocol/MerkleManager.js
+// kktp/blockchain/protocol/merkleManager.js
 var _MerkleManager = class _MerkleManager {
   constructor() {
     this._tree = new GameMerkleTree();
@@ -34583,7 +34583,7 @@ var _MerkleManager = class _MerkleManager {
 __name(_MerkleManager, "MerkleManager");
 var MerkleManager = _MerkleManager;
 
-// kktp/blockchain/protocol/MoveVault.js
+// kktp/blockchain/protocol/moveVault.js
 var _MoveVault = class _MoveVault {
   constructor() {
     this._moveHistory = [];
@@ -34630,7 +34630,7 @@ var _MoveVault = class _MoveVault {
 __name(_MoveVault, "MoveVault");
 var MoveVault = _MoveVault;
 
-// kktp/blockchain/protocol/StateSerializer.js
+// kktp/blockchain/protocol/stateSerializer.js
 var _StateSerializer = class _StateSerializer {
   serialize({ gameId, playerId, opponentId, moveSequence, merkleManager, moveHistory }) {
     return {
@@ -34648,7 +34648,7 @@ var _StateSerializer = class _StateSerializer {
 __name(_StateSerializer, "StateSerializer");
 var StateSerializer = _StateSerializer;
 
-// kktp/blockchain/protocol/AuditTrail.js
+// kktp/blockchain/protocol/auditTrail.js
 init_constants();
 
 // kktp/blockchain/anchor/heartbeatParser.js
@@ -34850,7 +34850,7 @@ function _parseDeltas(bytes, off, deltaFlags, view) {
 }
 __name(_parseDeltas, "_parseDeltas");
 
-// kktp/blockchain/protocol/AuditTrail.js
+// kktp/blockchain/protocol/auditTrail.js
 var _AuditTrail = class _AuditTrail {
   constructor({ kaspaLink, packer }) {
     this._kaspaLink = kaspaLink ?? null;
@@ -35470,7 +35470,7 @@ var _AuditTrail = class _AuditTrail {
 __name(_AuditTrail, "AuditTrail");
 var AuditTrail = _AuditTrail;
 
-// kktp/blockchain/anchor/AnchorStrategy.js
+// kktp/blockchain/anchor/anchorStrategy.js
 init_constants();
 var log19 = Logger.create(LogModule.anchor.anchorHeartbeat);
 var _AnchorStrategy = class _AnchorStrategy {
@@ -39049,20 +39049,21 @@ var KKTPStateMachine = _KKTPStateMachine;
 import { xchacha20poly1305 as xchacha20poly13052 } from "https://esm.sh/v135/@noble/ciphers/chacha";
 import { blake2b as blake2b2 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
 function computeVrfInputHash2(...hexStrings) {
-  const totalLen = hexStrings.reduce((sum, h) => sum + h.length / 2, 0);
-  const combined = new Uint8Array(totalLen);
-  let offset = 0;
+  const blake = blake2b2.create({ dkLen: 32 });
+  blake.update(new TextEncoder().encode("KKTP-VRF-V1"));
   for (const hex of hexStrings) {
-    const bytes = hexToBytes7(hex);
-    combined.set(bytes, offset);
-    offset += bytes.length;
+    const bytes = hexToBytes7(hex.toLowerCase());
+    const lenBuf = new ArrayBuffer(4);
+    new DataView(lenBuf).setUint32(0, bytes.length, true);
+    blake.update(new Uint8Array(lenBuf));
+    blake.update(bytes);
   }
-  return bytesToHex5(blake2b2(combined, { dkLen: 32 }));
+  return bytesToHex5(blake.digest());
 }
 __name(computeVrfInputHash2, "computeVrfInputHash");
 var _AnchorFactory = class _AnchorFactory {
   /**
-  * @param {import('../../adapters/kaspaAdapter.js').KaspaAdapter} adapter - Network adapter for crypto operations
+   * @param {import('../../adapters/kaspaAdapter.js').KaspaAdapter} adapter - Network adapter for crypto operations
    */
   constructor(adapter) {
     if (!adapter) {
@@ -39078,25 +39079,24 @@ var _AnchorFactory = class _AnchorFactory {
     let sid = null;
     try {
       const vrfHex = await this._adapter.generateFullRandomness();
-      if (typeof vrfHex === "string" && vrfHex.length >= 64) {
-        sid = vrfHex.slice(0, 64).toLowerCase();
-      }
+      if (vrfHex) sid = this._finalizeSid(vrfHex, sig.publicKey);
     } catch {
     }
     if (!sid) {
       try {
         const vrfHex = await this._adapter.generatePartialRandomness();
-        if (typeof vrfHex === "string" && vrfHex.length >= 64) {
-          sid = vrfHex.slice(0, 64).toLowerCase();
-        }
+        if (vrfHex) sid = this._finalizeSid(vrfHex, sig.publicKey);
       } catch {
       }
     }
     if (!sid) {
-      const uuid = crypto.randomUUID();
-      sid = bytesToHex5(
-        blake2b2(new TextEncoder().encode(uuid), { dkLen: 32 })
-      );
+      try {
+        const latestBlock = await this._adapter.getLatestBlock();
+        sid = this._finalizeSid(latestBlock.hash, sig.publicKey);
+      } catch (e) {
+        const emergencySalt = `${Date.now()}-${Math.random()}`;
+        sid = this._finalizeSid(emergencySalt, sig.publicKey);
+      }
     }
     const normalizedMeta = {
       game: meta.game || "Unknown",
@@ -39176,14 +39176,16 @@ var _AnchorFactory = class _AnchorFactory {
    * Per §5.4: Message anchors MUST include sid
    */
   async createMessage(sid, mailboxId, direction, seq, plaintext, sessionKey) {
+    const messageInfo = new TextEncoder().encode(`msg-${direction}-${seq}`);
+    const messageKey = await this._deriveMessageKey(sessionKey, messageInfo);
     const nonce = window.crypto.getRandomValues(new Uint8Array(24));
     const aad = constructAAD(mailboxId, direction, seq);
-    const chacha = xchacha20poly13052(sessionKey, nonce, aad);
+    const chacha = xchacha20poly13052(messageKey, nonce, aad);
     const ciphertext = chacha.encrypt(new TextEncoder().encode(plaintext));
     return {
       type: "msg",
       version: 1,
-      sid,
+      sid: sid.toLowerCase(),
       mailbox_id: mailboxId,
       direction,
       seq: Number(seq),
@@ -39204,6 +39206,24 @@ var _AnchorFactory = class _AnchorFactory {
       reason
     };
     return anchor;
+  }
+  /**
+   * Internal helper to ensure every SID is uniquely bound to the player's identity
+   * and formatted correctly for the Kaspa Kinesis protocol.
+   */
+  _finalizeSid(rawEntropy, publicKey) {
+    const combined = `${rawEntropy.toLowerCase()}-${publicKey.toLowerCase()}`;
+    return bytesToHex5(
+      blake2b2(new TextEncoder().encode(combined), { dkLen: 32 })
+    ).toLowerCase();
+  }
+  /**
+   * Internal helper to derive a unique message key from the session key, sequence number, and direction.
+   * This ensures that each message has a distinct encryption key, enhancing security.
+   */
+  async _deriveMessageKey(baseKey, info) {
+    const source = new Uint8Array([...baseKey, ...info]);
+    return blake2b2(source, { dkLen: 32 });
   }
 };
 __name(_AnchorFactory, "AnchorFactory");
