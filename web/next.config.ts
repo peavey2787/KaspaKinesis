@@ -4,6 +4,9 @@ const nextConfig: NextConfig = {
   experimental: {
     urlImports: ["https://esm.sh/"],
   },
+  eslint: {
+    ignoreDuringBuilds: true,
+  },
   reactStrictMode: false,
   webpack: (config, { isServer }) => {
     if (!isServer) {

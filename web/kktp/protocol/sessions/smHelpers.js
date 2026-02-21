@@ -13,7 +13,7 @@ import {
 import {
   bytesToHex,
   hexToBytes,
-} from "../utils/conversions.js";
+} from "../../core/conversions.js";
 
 /**
  * Normalize epoch milliseconds from various formats.

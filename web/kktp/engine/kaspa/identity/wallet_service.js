@@ -10,7 +10,11 @@ import {
   Mnemonic,
   PrivateKeyGenerator,
 } from "../kas-wasm/kaspa.js";
-import { storeWalletData, loadWalletData } from "./storage.js";
+import {
+  storeWalletData,
+  loadWalletData,
+  deleteWalletData as deleteStoredWalletData,
+} from "./storage.js";
 import * as utilities from "../utilities/utilities.js";
 import { Logger, LogModule } from "../../../core/logger.js";
 
@@ -742,21 +746,7 @@ export async function generateNewAddress(change = false) {
  * @returns {Promise<void>} Resolves when deletion is complete
  */
 export async function deleteWalletData(filename) {
-  // 1. Remove localStorage entries
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key && key.includes(filename)) {
-      localStorage.removeItem(key);
-    }
-  }
-
-  // 2. Delete IndexedDB database used by Kaspa WASM
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.deleteDatabase("kaspa_wallet_db");
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error("Delete blocked"));
-  });
+  await deleteStoredWalletData(filename);
 }
 
 /**

@@ -22,6 +22,7 @@ export {
 export {
   uint8ToHex,
   hexToUint8,
+  truncate,
   generateGroupKey,
   deriveGroupMailboxId,
   computeStateRoot,

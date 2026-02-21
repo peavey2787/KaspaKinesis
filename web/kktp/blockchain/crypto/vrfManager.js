@@ -15,7 +15,8 @@
  */
 
 import { Logger, LogModule } from "../../core/logger.js";
-import { bytesToHex, hexToBytes, sha256, hmacSha256 } from "../../core/cryptoUtils.js";
+import { bytesToHex, hexToBytes, padOrTruncate } from "../../core/conversions.js";
+import { sha256, hmacSha256 } from "../../core/cryptoUtils.js";
 import { ACTION_TO_CODE, MOVE_ACTION_CODE } from "../../core/constants.js";
 import { fold } from "../../engine/kaspa/vrf/core/folding.js";
 
@@ -192,7 +193,7 @@ export class VrfManager {
         btcHashHex = first instanceof Uint8Array ? bytesToHex(first) : String(first || "");
       }
       const btcBytes = btcHashHex
-        ? _padOrTruncate(hexToBytes(btcHashHex), BTC_SIZE)
+        ? padOrTruncate(hexToBytes(btcHashHex), BTC_SIZE)
         : new Uint8Array(32); // zero-fill if not yet available
 
       // ── Step 4: Build deterministic data buffer (v5 union protocol) ──
@@ -314,16 +315,6 @@ export class VrfManager {
     // The pending delta is already set in setGenesisEntropy flow if pulse changed.
     // This method exists for symmetry and future extension.
   }
-}
-
-/**
- * Pad or truncate a Uint8Array to exactly the target length.
- */
-function _padOrTruncate(bytes, targetLength) {
-  if (bytes.length === targetLength) return bytes;
-  const result = new Uint8Array(targetLength);
-  result.set(bytes.subarray(0, Math.min(bytes.length, targetLength)));
-  return result;
 }
 
 export default VrfManager;

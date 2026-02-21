@@ -2,8 +2,8 @@
  * auditTrail.js - Audit/export data builder
  */
 
-import { ANCHOR, BLOCKCHAIN, CODE_TO_ACTION } from "../../core/constants.js";
-import { hexToBytes, bytesToHex } from "../../core/cryptoUtils.js";
+import { ANCHOR, BLOCKCHAIN } from "../../core/constants.js";
+import { hexToBytes, bytesToHex } from "../../core/conversions.js";
 import { parseHeartbeatHex as _sharedParseHB } from "../anchor/heartbeatParser.js";
 
 export class AuditTrail {

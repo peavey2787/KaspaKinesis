@@ -9,6 +9,7 @@
  */
 
 import { xchacha20poly1305 } from "https://esm.sh/v135/@noble/ciphers/chacha";
+import { bytesToHex, hexToBytes } from "../core/conversions.js";
 
 /**
  * @typedef {Object} EncryptedGroupMessage
@@ -64,8 +65,8 @@ export class LobbyCodec {
       version: this.version,
       senderPubSig,
       keyVersion,
-      nonce: this._bytesToHex(nonce),
-      ciphertext: this._bytesToHex(ciphertext),
+      nonce: bytesToHex(nonce),
+      ciphertext: bytesToHex(ciphertext),
       timestamp: Date.now(),
     };
   }
@@ -97,8 +98,8 @@ export class LobbyCodec {
     const aad = this._constructAAD(groupMailboxId, encrypted.keyVersion);
 
     // Parse nonce and ciphertext
-    const nonce = this._hexToBytes(encrypted.nonce);
-    const ciphertext = this._hexToBytes(encrypted.ciphertext);
+    const nonce = hexToBytes(encrypted.nonce);
+    const ciphertext = hexToBytes(encrypted.ciphertext);
 
     if (nonce.length !== 24) {
       throw new Error("Invalid nonce length");
@@ -117,7 +118,7 @@ export class LobbyCodec {
    * @private
    */
   _constructAAD(groupMailboxId, keyVersion) {
-    const mailboxBytes = this._hexToBytes(groupMailboxId);
+    const mailboxBytes = hexToBytes(groupMailboxId);
     const versionBytes = new Uint8Array(4);
     new DataView(versionBytes.buffer).setUint32(0, keyVersion, false); // big-endian
 
@@ -126,30 +127,5 @@ export class LobbyCodec {
     aad.set(versionBytes, mailboxBytes.length);
 
     return aad;
-  }
-
-  /**
-   * Convert bytes to hex string
-   * @private
-   */
-  _bytesToHex(bytes) {
-    return Array.from(bytes)
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-  }
-
-  /**
-   * Convert hex string to bytes
-   * @private
-   */
-  _hexToBytes(hex) {
-    if (typeof hex !== "string" || hex.length % 2 !== 0) {
-      throw new Error("Invalid hex string");
-    }
-    const bytes = new Uint8Array(hex.length / 2);
-    for (let i = 0; i < hex.length; i += 2) {
-      bytes[i / 2] = parseInt(hex.substring(i, i + 2), 16);
-    }
-    return bytes;
   }
 }

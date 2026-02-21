@@ -2,8 +2,8 @@
  * parsing.js - Anchor payload parsing for cheating audit
  */
 
-import { ANCHOR, MOVE_ACTION_CODE, decodeCoord14, movePacketSize } from "../../core/constants.js";
-import { bytesToHex, hexToBytes } from "../../core/cryptoUtils.js";
+import { ANCHOR, MOVE_ACTION_CODE, decodeCoord14 } from "../../core/constants.js";
+import { bytesToHex, hexToBytes } from "../../core/conversions.js";
 import { readBigUint64BE, readUint32BE } from "./utils.js";
 
 export function parseAnchorByType(type, anchorHex) {

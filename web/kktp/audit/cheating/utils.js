@@ -2,12 +2,9 @@
  * utils.js - Shared helpers for cheating audit
  */
 
-import { bytesToHex } from "../../core/cryptoUtils.js";
+import { normalizeHex, bytesToHex } from "../../core/conversions.js";
 
-export function normalizeHex(value) {
-  if (!value) return "";
-  return String(value).toLowerCase().replace(/^0x/, "");
-}
+export { normalizeHex };
 
 export function equalsHex(a, b) {
   return normalizeHex(a) === normalizeHex(b);

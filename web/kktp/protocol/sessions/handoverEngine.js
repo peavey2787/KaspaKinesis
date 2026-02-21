@@ -1,7 +1,7 @@
 // kktp/protocol/sessions/handoverEngine.js
 // Sovereign Resume / Session Handover Logic
 
-import { hexToString } from "../utils/conversions.js";
+import { hexToString } from "../../core/conversions.js";
 import { strictParseJson } from "../integrity/canonical.js";
 import {
   parseKKTPPayload,

@@ -5,7 +5,7 @@
  * All other action codes → 8-byte standard packet.
  */
 
-import { bytesToHex, hexToBytes } from "../../core/cryptoUtils.js";
+import { bytesToHex, hexToBytes } from "../../core/conversions.js";
 import {
   ANCHOR,
   ACTION_TO_CODE,

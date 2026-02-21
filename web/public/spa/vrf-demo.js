@@ -35703,7 +35703,24 @@ __name(decryptMessage, "decryptMessage");
 var DB_NAME = "KaspaWalletDB";
 var STORE_NAME = "MetaDataStore";
 var DB_VERSION = 2;
-function openDB() {
+function waitForTransaction(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error("IndexedDB transaction failed"));
+    tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted"));
+  });
+}
+__name(waitForTransaction, "waitForTransaction");
+function deleteDatabase(dbName) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.deleteDatabase(dbName);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error || new Error("Delete failed"));
+    req.onblocked = () => reject(new Error(`Delete blocked for IndexedDB: ${dbName}`));
+  });
+}
+__name(deleteDatabase, "deleteDatabase");
+function openRawDB() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = (event) => {
@@ -35712,61 +35729,94 @@ function openDB() {
         db.createObjectStore(STORE_NAME, { keyPath: "filename" });
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-__name(openDB, "openDB");
-async function storeWalletData(walletData, masterPassword) {
-  const db = await openDB();
-  const tx = db.transaction(STORE_NAME, "readwrite");
-  const store = tx.objectStore(STORE_NAME);
-  const encryptedPayload = encryptMessage(
-    JSON.stringify(walletData),
-    masterPassword
-  );
-  store.put({
-    filename: walletData.filename,
-    payload: encryptedPayload
-  });
-  return tx.complete;
-}
-__name(storeWalletData, "storeWalletData");
-async function loadWalletData(filename2, masterPassword) {
-  const db = await openDB();
-  const tx = db.transaction(STORE_NAME, "readonly");
-  const store = tx.objectStore(STORE_NAME);
-  return new Promise((resolve, reject) => {
-    const request = store.get(filename2);
     request.onsuccess = () => {
-      const record = request.result;
-      if (!record) {
-        return reject(new Error(`No wallet found for filename: ${filename2}`));
-      }
-      try {
-        const plaintext = decryptMessage(record.payload, masterPassword);
-        resolve(JSON.parse(plaintext));
-      } catch (err) {
-        reject(new Error(`Failed to decrypt wallet data: ${err.message}`));
-      }
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+      };
+      resolve(db);
     };
     request.onerror = () => reject(request.error);
   });
 }
+__name(openRawDB, "openRawDB");
+async function openDB() {
+  let db = await openRawDB();
+  if (db.objectStoreNames.contains(STORE_NAME)) {
+    return db;
+  }
+  db.close();
+  await deleteDatabase(DB_NAME);
+  db = await openRawDB();
+  if (!db.objectStoreNames.contains(STORE_NAME)) {
+    db.close();
+    throw new Error(
+      `IndexedDB store "${STORE_NAME}" missing after repair in "${DB_NAME}"`
+    );
+  }
+  return db;
+}
+__name(openDB, "openDB");
+async function storeWalletData(walletData, masterPassword) {
+  const db = await openDB();
+  try {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const store = tx.objectStore(STORE_NAME);
+    const encryptedPayload = encryptMessage(
+      JSON.stringify(walletData),
+      masterPassword
+    );
+    store.put({
+      filename: walletData.filename,
+      payload: encryptedPayload
+    });
+    await waitForTransaction(tx);
+  } finally {
+    db.close();
+  }
+}
+__name(storeWalletData, "storeWalletData");
+async function loadWalletData(filename2, masterPassword) {
+  const db = await openDB();
+  try {
+    const tx = db.transaction(STORE_NAME, "readonly");
+    const store = tx.objectStore(STORE_NAME);
+    return await new Promise((resolve, reject) => {
+      const request = store.get(filename2);
+      request.onsuccess = () => {
+        const record = request.result;
+        if (!record) {
+          reject(new Error(`No wallet found for filename: ${filename2}`));
+          return;
+        }
+        try {
+          const plaintext = decryptMessage(record.payload, masterPassword);
+          resolve(JSON.parse(plaintext));
+        } catch (err) {
+          const message = err && err.message ? err.message : "Unknown decrypt error";
+          reject(new Error(`Failed to decrypt wallet data: ${message}`));
+        }
+      };
+      request.onerror = () => reject(request.error);
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB read transaction failed"));
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB read transaction aborted"));
+    });
+  } finally {
+    db.close();
+  }
+}
 __name(loadWalletData, "loadWalletData");
 async function deleteWalletData(filename2) {
+  const keysToRemove = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
     if (key && key.includes(filename2)) {
-      localStorage.removeItem(key);
+      keysToRemove.push(key);
     }
   }
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.deleteDatabase("kaspa_wallet_db");
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error("Delete blocked"));
-  });
+  keysToRemove.forEach((key) => localStorage.removeItem(key));
+  await deleteDatabase(DB_NAME);
+  await deleteDatabase("kaspa_wallet_db");
 }
 __name(deleteWalletData, "deleteWalletData");
 
@@ -36270,18 +36320,7 @@ async function generateNewAddress(change = false) {
 }
 __name(generateNewAddress, "generateNewAddress");
 async function deleteWalletData2(filename2) {
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key && key.includes(filename2)) {
-      localStorage.removeItem(key);
-    }
-  }
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.deleteDatabase("kaspa_wallet_db");
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error("Delete blocked"));
-  });
+  await deleteWalletData(filename2);
 }
 __name(deleteWalletData2, "deleteWalletData");
 function _generateMnemonic(wordCount = 24) {

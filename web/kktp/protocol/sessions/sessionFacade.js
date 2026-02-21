@@ -18,6 +18,7 @@ import {
 } from "./index.js";
 
 const log = Logger.create(LogModule.protocol.sessions.sessionFacade);
+const DEFAULT_KKTP_SEND_AMOUNT = "0.5";
 
 /**
  * SessionFacade - Clean public API for KKTP session management.
@@ -135,7 +136,7 @@ export class SessionFacade {
   // ─────────────────────────────────────────────────────────────
 
   async broadcastDiscovery(meta, options = {}) {
-    const { amount = "1", toAddress, peerPubSig } = options;
+    const { amount = DEFAULT_KKTP_SEND_AMOUNT, toAddress, peerPubSig } = options;
 
     // Create context for discovery
     const ctx = this._vault.createContext(true);
@@ -182,7 +183,7 @@ export class SessionFacade {
   }
 
   async connectToPeer(discoveryAnchor, options = {}) {
-    const { amount = "1", toAddress } = options;
+    const { amount = DEFAULT_KKTP_SEND_AMOUNT, toAddress } = options;
 
     // Prepare branch for this specific peer (responder role)
     const peerPubSig = discoveryAnchor.pub_sig;
@@ -239,7 +240,7 @@ export class SessionFacade {
   }
 
   async sendMessage(mailboxId, plaintext, options = {}) {
-    const { amount = "1", toAddress } = options;
+    const { amount = DEFAULT_KKTP_SEND_AMOUNT, toAddress } = options;
 
     const session = this._vault.getSession(mailboxId);
     if (!session) {

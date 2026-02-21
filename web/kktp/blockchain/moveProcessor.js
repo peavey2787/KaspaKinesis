@@ -4,7 +4,7 @@
 
 import { EventEmitter } from "../core/eventEmitter.js";
 import { Logger, LogModule } from "../core/logger.js";
-import { bytesToHex, hexToBytes } from "../core/cryptoUtils.js";
+import { bytesToHex } from "../core/conversions.js";
 import {
   MSG_TYPE, ACTION_TO_CODE, ACTION_CODE, ANCHOR,
   MOVE_ACTION_CODE, encodeCoord14, buildActionMaps,

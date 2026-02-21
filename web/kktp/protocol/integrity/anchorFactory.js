@@ -1,4 +1,4 @@
-import { bytesToHex, hexToBytes } from "../utils/conversions.js";
+import { bytesToHex, hexToBytes } from "../../core/conversions.js";
 import { constructAAD } from "./aad.js";
 import { xchacha20poly1305 } from "https://esm.sh/v135/@noble/ciphers/chacha";
 import { blake2b } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
@@ -64,19 +64,7 @@ export class AnchorFactory {
         const vrfHex = await this._adapter.generatePartialRandomness();
         if (vrfHex) sid = this._finalizeSid(vrfHex, sig.publicKey);
       } catch {
-        /* move to next tier */
-      }
-    }
-
-    // 3. Fallback: Network Hash + Identity
-    if (!sid) {
-      try {
-        const latestBlock = await this._adapter.getLatestBlock();
-        sid = this._finalizeSid(latestBlock.hash, sig.publicKey);
-      } catch (e) {
-        // Emergency: Timestamp + Random + Identity
-        const emergencySalt = `${Date.now()}-${Math.random()}`;
-        sid = this._finalizeSid(emergencySalt, sig.publicKey);
+        throw new Error("Failed to create discovery anchor: " + e.message);
       }
     }
 

@@ -4,34 +4,37 @@
  * Pure utility functions with no side effects.
  * Used across all lobby modules for common operations.
  *
+ * Conversion helpers (uint8ToHex, hexToUint8, truncate) are re-exported
+ * from core/conversions.js under lobby-compatible aliases.
+ *
  * @module kktp/lobby/parts/lobbyUtils
  */
 
 import { blake2b } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
+import {
+  bytesToHex,
+  hexToBytes,
+  truncate,
+} from "../../core/conversions.js";
 
 /**
- * Convert Uint8Array to hex string
+ * Convert Uint8Array to hex string.
+ * Alias for {@link bytesToHex} — provided for lobby API compatibility.
  * @param {Uint8Array} bytes
  * @returns {string}
  */
-export function uint8ToHex(bytes) {
-  return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
+export const uint8ToHex = bytesToHex;
 
 /**
- * Convert hex string to Uint8Array
+ * Convert hex string to Uint8Array.
+ * Alias for {@link hexToBytes} — provided for lobby API compatibility.
  * @param {string} hex
  * @returns {Uint8Array}
  */
-export function hexToUint8(hex) {
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < hex.length; i += 2) {
-    bytes[i / 2] = parseInt(hex.substring(i, i + 2), 16);
-  }
-  return bytes;
-}
+export const hexToUint8 = hexToBytes;
+
+// Re-export truncate for lobby consumers
+export { truncate };
 
 /**
  * Generate a 32-byte cryptographic group key
@@ -93,15 +96,4 @@ export function exportMemberList(members) {
     role: m.role,
     joinedAt: m.joinedAt,
   }));
-}
-
-/**
- * Truncate a string for logging (safe for undefined)
- * @param {string|undefined} str
- * @param {number} [len=16]
- * @returns {string}
- */
-export function truncate(str, len = 16) {
-  if (!str) return "";
-  return str.slice(0, len);
 }

@@ -3,7 +3,8 @@
  */
 
 import { Logger, LogModule } from "../../core/logger.js";
-import { bytesToHex, hexToBytes, sha256 } from "../../core/cryptoUtils.js";
+import { bytesToHex, hexToBytes } from "../../core/conversions.js";
+import { sha256 } from "../../core/cryptoUtils.js";
 import {
   BLOCKCHAIN, ANCHOR, ACTION_TO_CODE, ACTION_CODE,
   MOVE_ACTION_CODE, encodeCoord14, movePacketSize,

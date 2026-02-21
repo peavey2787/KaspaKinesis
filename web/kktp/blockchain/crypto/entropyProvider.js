@@ -3,7 +3,7 @@
  */
 
 import { Logger, LogModule } from "../../core/logger.js";
-import { bytesToHex, hexToBytes } from "../../core/cryptoUtils.js";
+import { bytesToHex, hexToBytes } from "../../core/conversions.js";
 
 const log = Logger.create(LogModule.anchor.vrfOperations);
 

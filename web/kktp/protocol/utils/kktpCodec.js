@@ -2,7 +2,7 @@
 import { constructAAD } from "../integrity/aad.js";
 import { mailboxMessageValidator } from "../integrity/validator.js";
 import { canonicalize } from "../integrity/canonical.js";
-import { bytesToHex, hexToBytes, normalizeKey } from "./conversions.js";
+import { bytesToHex, hexToBytes, normalizeKey } from "../../core/conversions.js";
 import { xchacha20poly1305 } from "https://esm.sh/@noble/ciphers/chacha";
 
 /**

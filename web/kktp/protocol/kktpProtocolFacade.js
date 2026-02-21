@@ -12,7 +12,7 @@ import {
 } from "./integrity/canonical.js";
 import { KKTP_STATES } from "./sessions/stateMachine.js";
 import { AnchorFactory } from "./integrity/anchorFactory.js";
-import { bytesToHex } from "./utils/conversions.js";
+import { bytesToHex } from "../core/conversions.js";
 
 /**
  * KKTPProtocol - Handles KKTP protocol operations (anchor creation, signing, intake)

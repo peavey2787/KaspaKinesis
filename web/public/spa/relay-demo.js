@@ -25178,7 +25178,24 @@ __name(decryptMessage, "decryptMessage");
 var DB_NAME = "KaspaWalletDB";
 var STORE_NAME = "MetaDataStore";
 var DB_VERSION = 2;
-function openDB() {
+function waitForTransaction(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error("IndexedDB transaction failed"));
+    tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted"));
+  });
+}
+__name(waitForTransaction, "waitForTransaction");
+function deleteDatabase(dbName) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.deleteDatabase(dbName);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error || new Error("Delete failed"));
+    req.onblocked = () => reject(new Error(`Delete blocked for IndexedDB: ${dbName}`));
+  });
+}
+__name(deleteDatabase, "deleteDatabase");
+function openRawDB() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = (event) => {
@@ -25187,61 +25204,94 @@ function openDB() {
         db.createObjectStore(STORE_NAME, { keyPath: "filename" });
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-__name(openDB, "openDB");
-async function storeWalletData(walletData, masterPassword) {
-  const db = await openDB();
-  const tx = db.transaction(STORE_NAME, "readwrite");
-  const store = tx.objectStore(STORE_NAME);
-  const encryptedPayload = encryptMessage(
-    JSON.stringify(walletData),
-    masterPassword
-  );
-  store.put({
-    filename: walletData.filename,
-    payload: encryptedPayload
-  });
-  return tx.complete;
-}
-__name(storeWalletData, "storeWalletData");
-async function loadWalletData(filename2, masterPassword) {
-  const db = await openDB();
-  const tx = db.transaction(STORE_NAME, "readonly");
-  const store = tx.objectStore(STORE_NAME);
-  return new Promise((resolve, reject) => {
-    const request = store.get(filename2);
     request.onsuccess = () => {
-      const record = request.result;
-      if (!record) {
-        return reject(new Error(`No wallet found for filename: ${filename2}`));
-      }
-      try {
-        const plaintext = decryptMessage(record.payload, masterPassword);
-        resolve(JSON.parse(plaintext));
-      } catch (err) {
-        reject(new Error(`Failed to decrypt wallet data: ${err.message}`));
-      }
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+      };
+      resolve(db);
     };
     request.onerror = () => reject(request.error);
   });
 }
+__name(openRawDB, "openRawDB");
+async function openDB() {
+  let db = await openRawDB();
+  if (db.objectStoreNames.contains(STORE_NAME)) {
+    return db;
+  }
+  db.close();
+  await deleteDatabase(DB_NAME);
+  db = await openRawDB();
+  if (!db.objectStoreNames.contains(STORE_NAME)) {
+    db.close();
+    throw new Error(
+      `IndexedDB store "${STORE_NAME}" missing after repair in "${DB_NAME}"`
+    );
+  }
+  return db;
+}
+__name(openDB, "openDB");
+async function storeWalletData(walletData, masterPassword) {
+  const db = await openDB();
+  try {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const store = tx.objectStore(STORE_NAME);
+    const encryptedPayload = encryptMessage(
+      JSON.stringify(walletData),
+      masterPassword
+    );
+    store.put({
+      filename: walletData.filename,
+      payload: encryptedPayload
+    });
+    await waitForTransaction(tx);
+  } finally {
+    db.close();
+  }
+}
+__name(storeWalletData, "storeWalletData");
+async function loadWalletData(filename2, masterPassword) {
+  const db = await openDB();
+  try {
+    const tx = db.transaction(STORE_NAME, "readonly");
+    const store = tx.objectStore(STORE_NAME);
+    return await new Promise((resolve, reject) => {
+      const request = store.get(filename2);
+      request.onsuccess = () => {
+        const record = request.result;
+        if (!record) {
+          reject(new Error(`No wallet found for filename: ${filename2}`));
+          return;
+        }
+        try {
+          const plaintext = decryptMessage(record.payload, masterPassword);
+          resolve(JSON.parse(plaintext));
+        } catch (err) {
+          const message = err && err.message ? err.message : "Unknown decrypt error";
+          reject(new Error(`Failed to decrypt wallet data: ${message}`));
+        }
+      };
+      request.onerror = () => reject(request.error);
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB read transaction failed"));
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB read transaction aborted"));
+    });
+  } finally {
+    db.close();
+  }
+}
 __name(loadWalletData, "loadWalletData");
 async function deleteWalletData(filename2) {
+  const keysToRemove = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
     if (key && key.includes(filename2)) {
-      localStorage.removeItem(key);
+      keysToRemove.push(key);
     }
   }
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.deleteDatabase("kaspa_wallet_db");
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error("Delete blocked"));
-  });
+  keysToRemove.forEach((key) => localStorage.removeItem(key));
+  await deleteDatabase(DB_NAME);
+  await deleteDatabase("kaspa_wallet_db");
 }
 __name(deleteWalletData, "deleteWalletData");
 
@@ -25745,18 +25795,7 @@ async function generateNewAddress(change = false) {
 }
 __name(generateNewAddress, "generateNewAddress");
 async function deleteWalletData2(filename2) {
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key && key.includes(filename2)) {
-      localStorage.removeItem(key);
-    }
-  }
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.deleteDatabase("kaspa_wallet_db");
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error("Delete blocked"));
-  });
+  await deleteWalletData(filename2);
 }
 __name(deleteWalletData2, "deleteWalletData");
 function _generateMnemonic(wordCount = 24) {
@@ -33009,15 +33048,15 @@ var _EventEmitter = class _EventEmitter {
 __name(_EventEmitter, "EventEmitter");
 var EventEmitter = _EventEmitter;
 
-// kktp/core/cryptoUtils.js
+// kktp/core/conversions.js
 function hexToBytes5(hex) {
   if (!hex) return new Uint8Array(0);
   const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
-  const len = clean.length;
-  if (len % 2 !== 0) throw new Error("Invalid hex string");
-  const bytes = new Uint8Array(len / 2);
-  for (let i = 0; i < len; i += 2) {
-    bytes[i / 2] = parseInt(clean.slice(i, i + 2), 16);
+  if (clean.length % 2 !== 0) throw new Error("Invalid hex string: odd length");
+  if (!/^[0-9a-fA-F]*$/.test(clean)) throw new Error("Invalid hex string: bad charset");
+  const bytes = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < clean.length; i += 2) {
+    bytes[i / 2] = parseInt(clean.substring(i, i + 2), 16);
   }
   return bytes;
 }
@@ -33027,65 +33066,103 @@ function bytesToHex3(bytes) {
   return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 __name(bytesToHex3, "bytesToHex");
-function fallbackHash(data) {
-  let h1 = 2166136261;
-  for (let i = 0; i < data.length; i++) {
-    h1 ^= data[i];
-    h1 = h1 * 16777619 >>> 0;
+function normalizeHex(hex) {
+  if (!hex) return "";
+  const raw = typeof hex === "string" ? hex : String(hex);
+  const clean = raw.startsWith("0x") ? raw.slice(2) : raw;
+  if (!/^[0-9a-fA-F]*$/.test(clean)) {
+    throw new Error("Invalid hex string");
   }
-  const out = new Uint8Array(32);
-  for (let i = 0; i < 32; i++) {
-    out[i] = h1 >> i % 4 * 8 & 255;
-  }
-  return out;
+  return clean.toLowerCase();
 }
-__name(fallbackHash, "fallbackHash");
-async function sha256(data) {
-  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data || []);
-  if (globalThis.crypto?.subtle) {
-    const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
-    return new Uint8Array(digest);
+__name(normalizeHex, "normalizeHex");
+function hexToUtf82(hex) {
+  if (typeof hex !== "string" || hex.length === 0) return "";
+  const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
+  if (clean.length % 2 !== 0) throw new Error("Invalid hex string length");
+  const bytes = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < clean.length; i += 2) {
+    bytes[i / 2] = parseInt(clean.substring(i, i + 2), 16);
   }
-  return fallbackHash(bytes);
+  return new TextDecoder().decode(bytes);
 }
-__name(sha256, "sha256");
-async function hmacSha256(key, data) {
-  const keyBytes = key instanceof Uint8Array ? key : new Uint8Array(key || []);
-  const dataBytes = data instanceof Uint8Array ? data : new Uint8Array(data || []);
-  if (globalThis.crypto?.subtle) {
-    const cryptoKey = await globalThis.crypto.subtle.importKey(
-      "raw",
-      keyBytes,
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign"]
-    );
-    const signature = await globalThis.crypto.subtle.sign("HMAC", cryptoKey, dataBytes);
-    return new Uint8Array(signature);
-  }
-  const BLOCK_SIZE = 64;
-  let k = keyBytes;
-  if (k.length > BLOCK_SIZE) {
-    k = fallbackHash(k);
-  }
-  const keyPad = new Uint8Array(BLOCK_SIZE);
-  keyPad.set(k);
-  const ipad = new Uint8Array(BLOCK_SIZE);
-  const opad = new Uint8Array(BLOCK_SIZE);
-  for (let i = 0; i < BLOCK_SIZE; i++) {
-    ipad[i] = keyPad[i] ^ 54;
-    opad[i] = keyPad[i] ^ 92;
-  }
-  const inner = new Uint8Array(BLOCK_SIZE + dataBytes.length);
-  inner.set(ipad);
-  inner.set(dataBytes, BLOCK_SIZE);
-  const innerHash = fallbackHash(inner);
-  const outer = new Uint8Array(BLOCK_SIZE + innerHash.length);
-  outer.set(opad);
-  outer.set(innerHash, BLOCK_SIZE);
-  return fallbackHash(outer);
+__name(hexToUtf82, "hexToUtf8");
+function hexToString2(hex) {
+  return hexToUtf82(hex);
 }
-__name(hmacSha256, "hmacSha256");
+__name(hexToString2, "hexToString");
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+__name(base64ToBytes, "base64ToBytes");
+function normalizeKey(k) {
+  if (k instanceof Uint8Array) {
+    if (k.length === 32) return k;
+    const asText = new TextDecoder().decode(k);
+    if (/^[A-Za-z0-9+/=]+$/.test(asText)) {
+      const b = base64ToBytes(asText);
+      if (b.length === 32) return b;
+    }
+    return k;
+  }
+  if (typeof k === "string") {
+    const cleaned = k.startsWith("0x") ? k.slice(2) : k;
+    return /^[0-9a-fA-F]+$/i.test(cleaned) ? hexToBytes5(cleaned) : base64ToBytes(k);
+  }
+  return k;
+}
+__name(normalizeKey, "normalizeKey");
+function truncate(str, len = 16) {
+  if (!str) return "";
+  return str.slice(0, len);
+}
+__name(truncate, "truncate");
+function truncateHex(hex, maxChars) {
+  if (!hex || hex.length <= maxChars) return hex || "";
+  const head = hex.slice(0, maxChars / 2);
+  const tail = hex.slice(-maxChars / 2);
+  return `${head}...${tail}`;
+}
+__name(truncateHex, "truncateHex");
+function groupHex(hex, groupBytes) {
+  if (!hex) return "";
+  const clean = hex.replace(/[^a-fA-F0-9]/g, "");
+  const charsPerGroup = Math.max(2, groupBytes * 2);
+  const chunks = [];
+  for (let i = 0; i < clean.length; i += charsPerGroup) {
+    chunks.push(clean.slice(i, i + charsPerGroup));
+  }
+  return chunks.join("\n");
+}
+__name(groupHex, "groupHex");
+function padOrTruncate(bytes, targetLength) {
+  if (bytes.length === targetLength) return bytes;
+  const result = new Uint8Array(targetLength);
+  result.set(bytes.subarray(0, Math.min(bytes.length, targetLength)));
+  return result;
+}
+__name(padOrTruncate, "padOrTruncate");
+function safeHexToBytes(hex, size) {
+  if (!hex || typeof hex !== "string") return new Uint8Array(size);
+  try {
+    return padOrTruncate(hexToBytes5(hex), size);
+  } catch {
+    return new Uint8Array(size);
+  }
+}
+__name(safeHexToBytes, "safeHexToBytes");
+function normalizeHexInput(value) {
+  if (!value) return "";
+  if (value instanceof Uint8Array) return bytesToHex3(value);
+  if (typeof value === "string") {
+    return value.toLowerCase().replace(/^0x/, "");
+  }
+  return "";
+}
+__name(normalizeHexInput, "normalizeHexInput");
 
 // kktp/blockchain/moveProcessor.js
 init_constants();
@@ -33939,6 +34016,67 @@ var _EntropyProvider = class _EntropyProvider {
 __name(_EntropyProvider, "EntropyProvider");
 var EntropyProvider = _EntropyProvider;
 
+// kktp/core/cryptoUtils.js
+function fallbackHash(data) {
+  let h1 = 2166136261;
+  for (let i = 0; i < data.length; i++) {
+    h1 ^= data[i];
+    h1 = h1 * 16777619 >>> 0;
+  }
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) {
+    out[i] = h1 >> i % 4 * 8 & 255;
+  }
+  return out;
+}
+__name(fallbackHash, "fallbackHash");
+async function sha256(data) {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data || []);
+  if (globalThis.crypto?.subtle) {
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+    return new Uint8Array(digest);
+  }
+  return fallbackHash(bytes);
+}
+__name(sha256, "sha256");
+async function hmacSha256(key, data) {
+  const keyBytes = key instanceof Uint8Array ? key : new Uint8Array(key || []);
+  const dataBytes = data instanceof Uint8Array ? data : new Uint8Array(data || []);
+  if (globalThis.crypto?.subtle) {
+    const cryptoKey = await globalThis.crypto.subtle.importKey(
+      "raw",
+      keyBytes,
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    const signature = await globalThis.crypto.subtle.sign("HMAC", cryptoKey, dataBytes);
+    return new Uint8Array(signature);
+  }
+  const BLOCK_SIZE = 64;
+  let k = keyBytes;
+  if (k.length > BLOCK_SIZE) {
+    k = fallbackHash(k);
+  }
+  const keyPad = new Uint8Array(BLOCK_SIZE);
+  keyPad.set(k);
+  const ipad = new Uint8Array(BLOCK_SIZE);
+  const opad = new Uint8Array(BLOCK_SIZE);
+  for (let i = 0; i < BLOCK_SIZE; i++) {
+    ipad[i] = keyPad[i] ^ 54;
+    opad[i] = keyPad[i] ^ 92;
+  }
+  const inner = new Uint8Array(BLOCK_SIZE + dataBytes.length);
+  inner.set(ipad);
+  inner.set(dataBytes, BLOCK_SIZE);
+  const innerHash = fallbackHash(inner);
+  const outer = new Uint8Array(BLOCK_SIZE + innerHash.length);
+  outer.set(opad);
+  outer.set(innerHash, BLOCK_SIZE);
+  return fallbackHash(outer);
+}
+__name(hmacSha256, "hmacSha256");
+
 // kktp/blockchain/crypto/vrfManager.js
 init_constants();
 var log18 = Logger.create(LogModule.anchor.vrfOperations);
@@ -34075,7 +34213,7 @@ var _VrfManager = class _VrfManager {
         const first = this._lastBtcHashes[0];
         btcHashHex = first instanceof Uint8Array ? bytesToHex3(first) : String(first || "");
       }
-      const btcBytes = btcHashHex ? _padOrTruncate(hexToBytes5(btcHashHex), BTC_SIZE) : new Uint8Array(32);
+      const btcBytes = btcHashHex ? padOrTruncate(hexToBytes5(btcHashHex), BTC_SIZE) : new Uint8Array(32);
       const actionCode = (ACTION_TO_CODE[action] ?? 0) & 255;
       const isMove = actionCode === MOVE_ACTION_CODE;
       const bufferSize = isMove ? DATA_BUFFER_SIZE_EXTENDED : DATA_BUFFER_SIZE_STANDARD;
@@ -34165,13 +34303,6 @@ var _VrfManager = class _VrfManager {
 };
 __name(_VrfManager, "VrfManager");
 var VrfManager = _VrfManager;
-function _padOrTruncate(bytes, targetLength) {
-  if (bytes.length === targetLength) return bytes;
-  const result = new Uint8Array(targetLength);
-  result.set(bytes.subarray(0, Math.min(bytes.length, targetLength)));
-  return result;
-}
-__name(_padOrTruncate, "_padOrTruncate");
 
 // kktp/blockchain/protocol/binaryPacker.js
 init_constants();
@@ -36926,11 +37057,6 @@ var KaspaAnchorFacade = _KaspaAnchorFacade;
 init_constants();
 
 // kktp/audit/cheating/utils.js
-function normalizeHex(value) {
-  if (!value) return "";
-  return String(value).toLowerCase().replace(/^0x/, "");
-}
-__name(normalizeHex, "normalizeHex");
 function equalsHex(a, b) {
   return normalizeHex(a) === normalizeHex(b);
 }
@@ -37589,31 +37715,6 @@ var BTC_SIZE2 = 32;
 var KASPA_SIZE2 = 32;
 var DATA_BUFFER_SIZE_STANDARD2 = VRF_STATE_SIZE2 + 1 + 1 + 1 + NIST_SIZE2 + BTC_SIZE2 + KASPA_SIZE2;
 var DATA_BUFFER_SIZE_EXTENDED2 = VRF_STATE_SIZE2 + 1 + 2 + 2 + 2 + 1 + NIST_SIZE2 + BTC_SIZE2 + KASPA_SIZE2;
-function padOrTruncate(bytes, targetLength) {
-  if (bytes.length === targetLength) return bytes;
-  const result = new Uint8Array(targetLength);
-  result.set(bytes.subarray(0, Math.min(bytes.length, targetLength)));
-  return result;
-}
-__name(padOrTruncate, "padOrTruncate");
-function normalizeHexInput(value) {
-  if (!value) return "";
-  if (value instanceof Uint8Array) return bytesToHex3(value);
-  if (typeof value === "string") {
-    return value.toLowerCase().replace(/^0x/, "");
-  }
-  return "";
-}
-__name(normalizeHexInput, "normalizeHexInput");
-function safeHexToBytes(hex, size) {
-  if (!hex || typeof hex !== "string") return new Uint8Array(size);
-  try {
-    return padOrTruncate(hexToBytes5(hex), size);
-  } catch {
-    return new Uint8Array(size);
-  }
-}
-__name(safeHexToBytes, "safeHexToBytes");
 async function verifyVrfChain({
   moveHistory,
   genesisTxId,
@@ -37952,13 +38053,13 @@ function parseGenesisPayload(bytes) {
   let offset = 0;
   const version = bytes[offset++];
   const anchorType = bytes[offset++];
-  const gameIdHash = bytesToHex4(bytes.slice(offset, offset + 32));
+  const gameIdHash = bytesToHex3(bytes.slice(offset, offset + 32));
   offset += 32;
-  const hashedSeed = bytesToHex4(bytes.slice(offset, offset + 32));
+  const hashedSeed = bytesToHex3(bytes.slice(offset, offset + 32));
   offset += 32;
   const btcBlockHashes = [];
   for (let i = 0; i < ANCHOR.BTC_BLOCK_COUNT; i++) {
-    btcBlockHashes.push(bytesToHex4(bytes.slice(offset, offset + 32)));
+    btcBlockHashes.push(bytesToHex3(bytes.slice(offset, offset + 32)));
     offset += 32;
   }
   const startDaaScore = readBigUint64BE2(bytes, offset);
@@ -37967,9 +38068,9 @@ function parseGenesisPayload(bytes) {
   offset += 8;
   const nistPulseIndex = readBigUint64BE2(bytes, offset);
   offset += 8;
-  const nistOutputHash = bytesToHex4(bytes.slice(offset, offset + 64));
+  const nistOutputHash = bytesToHex3(bytes.slice(offset, offset + 64));
   offset += 64;
-  const nistSignature = bytesToHex4(bytes.slice(offset, offset + 512));
+  const nistSignature = bytesToHex3(bytes.slice(offset, offset + 512));
   lines.push(`version: ${version}`);
   lines.push(`anchorType: ${anchorType}`);
   lines.push(`gameIdHash: ${gameIdHash}`);
@@ -37996,9 +38097,9 @@ function parseHeartbeatPayload(bytes) {
   let offset = 0;
   const version = bytes[offset++];
   const anchorType = bytes[offset++];
-  const merkleRoot = bytesToHex4(bytes.slice(offset, offset + 32));
+  const merkleRoot = bytesToHex3(bytes.slice(offset, offset + 32));
   offset += 32;
-  const prevTxId = bytesToHex4(bytes.slice(offset, offset + 32));
+  const prevTxId = bytesToHex3(bytes.slice(offset, offset + 32));
   offset += 32;
   const deltaFlags = bytes[offset++];
   const moveCount = bytes[offset++];
@@ -38032,7 +38133,7 @@ function parseHeartbeatPayload(bytes) {
       const xRaw = bytes[offset + 2] << 8 | bytes[offset + 3];
       const yRaw = bytes[offset + 4] << 8 | bytes[offset + 5];
       const zRaw = bytes[offset + 6] << 8 | bytes[offset + 7];
-      const vrfFragment = bytesToHex4(bytes.slice(offset + 8, offset + 12));
+      const vrfFragment = bytesToHex3(bytes.slice(offset + 8, offset + 12));
       const value = bytes[offset + 12] << 8 | bytes[offset + 13];
       const timeDeltaMs = timeDelta * ANCHOR.TIME_DELTA_SCALE;
       const x = decodeCoord14(xRaw);
@@ -38044,7 +38145,7 @@ function parseHeartbeatPayload(bytes) {
     } else {
       const lane = actionByte & 15;
       const timeDelta = bytes[offset + 1];
-      const vrfFragment = bytesToHex4(bytes.slice(offset + 2, offset + 6));
+      const vrfFragment = bytesToHex3(bytes.slice(offset + 2, offset + 6));
       const value = bytes[offset + 6] << 8 | bytes[offset + 7];
       const timeDeltaMs = timeDelta * ANCHOR.TIME_DELTA_SCALE;
       lines.push(
@@ -38055,7 +38156,7 @@ function parseHeartbeatPayload(bytes) {
   }
   if (deltaFlags & ANCHOR.DELTA_FLAG_BTC) {
     if (offset + ANCHOR.HEARTBEAT_DELTA_BTC_SIZE <= bytes.length) {
-      const btcDelta = bytesToHex4(bytes.slice(offset, offset + 32));
+      const btcDelta = bytesToHex3(bytes.slice(offset, offset + 32));
       offset += 32;
       lines.push(`btcDeltaHash: ${btcDelta}`);
     } else {
@@ -38066,9 +38167,9 @@ function parseHeartbeatPayload(bytes) {
     if (offset + ANCHOR.HEARTBEAT_DELTA_NIST_SIZE <= bytes.length) {
       const pulseIndex = readBigUint64BE2(bytes, offset);
       offset += 8;
-      const outputHash = bytesToHex4(bytes.slice(offset, offset + 64));
+      const outputHash = bytesToHex3(bytes.slice(offset, offset + 64));
       offset += 64;
-      const signature = bytesToHex4(bytes.slice(offset, offset + 512));
+      const signature = bytesToHex3(bytes.slice(offset, offset + 512));
       offset += 512;
       lines.push(`nistPulseIndex: ${pulseIndex}`);
       lines.push(`nistOutputHash: ${outputHash}`);
@@ -38090,13 +38191,13 @@ function parseFinalPayload(bytes) {
   let offset = 0;
   const version = bytes[offset++];
   const anchorType = bytes[offset++];
-  const merkleRoot = bytesToHex4(bytes.slice(offset, offset + 32));
+  const merkleRoot = bytesToHex3(bytes.slice(offset, offset + 32));
   offset += 32;
-  const genesisTxId = bytesToHex4(bytes.slice(offset, offset + 32));
+  const genesisTxId = bytesToHex3(bytes.slice(offset, offset + 32));
   offset += 32;
-  const prevTxId = bytesToHex4(bytes.slice(offset, offset + 32));
+  const prevTxId = bytesToHex3(bytes.slice(offset, offset + 32));
   offset += 32;
-  const resultLeafHash = bytesToHex4(bytes.slice(offset, offset + 32));
+  const resultLeafHash = bytesToHex3(bytes.slice(offset, offset + 32));
   offset += 32;
   const finalScore = readUint32BE2(bytes, offset);
   offset += 4;
@@ -38126,7 +38227,7 @@ function formatAnchorPayload(anchorItem) {
   if (!hex) {
     return "No payload available.";
   }
-  const bytes = hexToBytes6(hex);
+  const bytes = hexToBytes5(hex);
   const type = String(anchorItem?.type || "unknown").toLowerCase();
   const parsed = parseAnchorPayload(type, bytes);
   const groupedHex = groupHex(hex, 32);
@@ -38139,24 +38240,6 @@ function formatAnchorPayload(anchorItem) {
   ].join("\n");
 }
 __name(formatAnchorPayload, "formatAnchorPayload");
-function hexToBytes6(hex) {
-  const clean = hex.replace(/[^a-fA-F0-9]/g, "");
-  const length = Math.floor(clean.length / 2);
-  const bytes = new Uint8Array(length);
-  for (let i = 0; i < length; i++) {
-    bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
-  }
-  return bytes;
-}
-__name(hexToBytes6, "hexToBytes");
-function bytesToHex4(bytes) {
-  const parts = [];
-  for (const b of bytes) {
-    parts.push(b.toString(16).padStart(2, "0"));
-  }
-  return parts.join("");
-}
-__name(bytesToHex4, "bytesToHex");
 function readUint32BE2(bytes, offset) {
   return (bytes[offset] << 24 | bytes[offset + 1] << 16 | bytes[offset + 2] << 8 | bytes[offset + 3]) >>> 0;
 }
@@ -38184,25 +38267,6 @@ function formatOutcome2(outcomeCode) {
   return "unknown";
 }
 __name(formatOutcome2, "formatOutcome");
-function truncateHex(hex, maxChars) {
-  if (hex.length <= maxChars) {
-    return hex;
-  }
-  const head = hex.slice(0, maxChars / 2);
-  const tail = hex.slice(-maxChars / 2);
-  return `${head}...${tail}`;
-}
-__name(truncateHex, "truncateHex");
-function groupHex(hex, groupBytes) {
-  const clean = hex.replace(/[^a-fA-F0-9]/g, "");
-  const charsPerGroup = Math.max(2, groupBytes * 2);
-  const chunks = [];
-  for (let i = 0; i < clean.length; i += charsPerGroup) {
-    chunks.push(clean.slice(i, i + charsPerGroup));
-  }
-  return chunks.join("\n");
-}
-__name(groupHex, "groupHex");
 
 // kktp/protocol/schemas/discovery.json
 var discovery_default = {
@@ -38579,54 +38643,6 @@ init_canonical();
 
 // kktp/protocol/integrity/handshake.js
 init_canonical();
-
-// kktp/protocol/utils/conversions.js
-function hexToBytes7(hex) {
-  if (hex.length % 2 !== 0) throw new Error("Invalid hex string");
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < hex.length; i += 2) {
-    bytes[i / 2] = parseInt(hex.substring(i, i + 2), 16);
-  }
-  return bytes;
-}
-__name(hexToBytes7, "hexToBytes");
-function bytesToHex5(bytes) {
-  return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0").toLowerCase()).join("");
-}
-__name(bytesToHex5, "bytesToHex");
-function hexToString2(hex) {
-  if (hex.startsWith("0x")) hex = hex.slice(2);
-  const bytes = new Uint8Array(
-    hex.match(/.{1,2}/g).map((byte) => parseInt(byte, 16))
-  );
-  return new TextDecoder().decode(bytes);
-}
-__name(hexToString2, "hexToString");
-function base64ToBytes(b64) {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
-}
-__name(base64ToBytes, "base64ToBytes");
-function normalizeKey(k) {
-  if (k instanceof Uint8Array) {
-    if (k.length === 32) return k;
-    const asText = new TextDecoder().decode(k);
-    if (/^[A-Za-z0-9+/=]+$/.test(asText)) {
-      const b = base64ToBytes(asText);
-      if (b.length === 32) return b;
-    }
-    return k;
-  }
-  if (typeof k === "string") {
-    return /^[0-9a-f]+$/i.test(k) ? hexToBytes7(k) : base64ToBytes(k);
-  }
-  return k;
-}
-__name(normalizeKey, "normalizeKey");
-
-// kktp/protocol/integrity/handshake.js
 import { blake2b } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
 import { hkdf } from "https://esm.sh/@noble/hashes@1.3.0/hkdf";
 function computeVrfInputHash(...hexStrings) {
@@ -38634,7 +38650,7 @@ function computeVrfInputHash(...hexStrings) {
   const combined = new Uint8Array(totalLen);
   let offset = 0;
   for (const hex of hexStrings) {
-    const bytes = hexToBytes7(hex);
+    const bytes = hexToBytes5(hex);
     combined.set(bytes, offset);
     offset += bytes.length;
   }
@@ -38695,7 +38711,7 @@ async function establishSession(adapter, discovery, response, keyIndex = 0, dhPr
     const isInitiatorVrfValid = await adapter.verify(
       discovery.vrf_value,
       discovery.vrf_proof,
-      bytesToHex5(initiatorVrfInputHash)
+      bytesToHex3(initiatorVrfInputHash)
     );
     if (!isInitiatorVrfValid) {
       throw new Error("Handshake Failed: Initiator VRF Binding Mismatch.");
@@ -38705,7 +38721,7 @@ async function establishSession(adapter, discovery, response, keyIndex = 0, dhPr
     const isResponderVrfValid = await adapter.verify(
       response.vrf_value,
       response.vrf_proof,
-      bytesToHex5(responderVrfInputHash)
+      bytesToHex3(responderVrfInputHash)
     );
     if (!isResponderVrfValid) {
       throw new Error("Handshake Failed: Responder VRF Binding Mismatch.");
@@ -38717,10 +38733,10 @@ async function establishSession(adapter, discovery, response, keyIndex = 0, dhPr
     throw new Error("Handshake Failed: Missing peer DH public key.");
   }
   const rawSharedSecret = session.deriveSharedSecret(peerDH);
-  const sharedSecretBytes = typeof rawSharedSecret === "string" ? hexToBytes7(rawSharedSecret) : rawSharedSecret;
-  const pubSigA = hexToBytes7(discovery.pub_sig);
-  const pubSigB = hexToBytes7(response.pub_sig_resp);
-  const sidBytes = hexToBytes7(discovery.sid);
+  const sharedSecretBytes = typeof rawSharedSecret === "string" ? hexToBytes5(rawSharedSecret) : rawSharedSecret;
+  const pubSigA = hexToBytes5(discovery.pub_sig);
+  const pubSigB = hexToBytes5(response.pub_sig_resp);
+  const sidBytes = hexToBytes5(discovery.sid);
   const info = new Uint8Array(pubSigA.length + pubSigB.length);
   info.set(pubSigA, 0);
   info.set(pubSigB, pubSigA.length);
@@ -38742,7 +38758,7 @@ async function establishSession(adapter, discovery, response, keyIndex = 0, dhPr
   mailboxInput.set(pubSigA, 0);
   mailboxInput.set(pubSigB, pubSigA.length);
   mailboxInput.set(sidBytes, pubSigA.length + pubSigB.length);
-  const mailboxId = bytesToHex5(blake2b(mailboxInput, { dkLen: 32 }));
+  const mailboxId = bytesToHex3(blake2b(mailboxInput, { dkLen: 32 }));
   return { session, mailboxId, sessionKey: kSessionBytes };
 }
 __name(establishSession, "establishSession");
@@ -38754,7 +38770,7 @@ function constructAAD(mailboxId, direction, seq) {
       `Invalid KKTP direction: ${direction}. Must be "AtoB" or "BtoA".`
     );
   }
-  const mailboxBytes = typeof mailboxId === "string" ? hexToBytes7(mailboxId) : mailboxId;
+  const mailboxBytes = typeof mailboxId === "string" ? hexToBytes5(mailboxId) : mailboxId;
   if (mailboxBytes.length !== 32) {
     throw new Error("Invalid mailbox_id length. Expected 32-byte hash output.");
   }
@@ -38784,7 +38800,7 @@ import { xchacha20poly1305 } from "https://esm.sh/@noble/ciphers/chacha";
 function pack(kktpState, plaintext, direction, seq) {
   const { sessionKey, mailboxId, sid } = kktpState;
   const nonceBytes = crypto.getRandomValues(new Uint8Array(24));
-  const nonceHex = bytesToHex5(nonceBytes);
+  const nonceHex = bytesToHex3(nonceBytes);
   const aad = constructAAD(mailboxId, direction, seq);
   const keyBytes = normalizeKey(sessionKey);
   if (!(keyBytes instanceof Uint8Array) || keyBytes.length !== 32) {
@@ -38803,7 +38819,7 @@ function pack(kktpState, plaintext, direction, seq) {
     direction,
     seq,
     nonce: nonceHex,
-    ciphertext: bytesToHex5(ciphertext)
+    ciphertext: bytesToHex3(ciphertext)
   };
   return canonicalize(msgObj);
 }
@@ -38814,8 +38830,8 @@ function unpack(kktpState, msg) {
   if (msg.mailbox_id !== mailboxId) return null;
   if (msg.sid !== sid) return null;
   const aad = constructAAD(mailboxId, msg.direction, msg.seq);
-  const nonceBytes = hexToBytes7(msg.nonce);
-  const ciphertextBytes = hexToBytes7(msg.ciphertext);
+  const nonceBytes = hexToBytes5(msg.nonce);
+  const ciphertextBytes = hexToBytes5(msg.ciphertext);
   if (nonceBytes.length !== 24) {
     throw new Error("Invalid nonce length: expected 24 bytes.");
   }
@@ -39052,13 +39068,13 @@ function computeVrfInputHash2(...hexStrings) {
   const blake = blake2b2.create({ dkLen: 32 });
   blake.update(new TextEncoder().encode("KKTP-VRF-V1"));
   for (const hex of hexStrings) {
-    const bytes = hexToBytes7(hex.toLowerCase());
+    const bytes = hexToBytes5(hex.toLowerCase());
     const lenBuf = new ArrayBuffer(4);
     new DataView(lenBuf).setUint32(0, bytes.length, true);
     blake.update(new Uint8Array(lenBuf));
     blake.update(bytes);
   }
-  return bytesToHex5(blake.digest());
+  return bytesToHex3(blake.digest());
 }
 __name(computeVrfInputHash2, "computeVrfInputHash");
 var _AnchorFactory = class _AnchorFactory {
@@ -39124,7 +39140,7 @@ var _AnchorFactory = class _AnchorFactory {
     try {
       const vrfData = await this._adapter.prove({ seedInput: vrfInputHash });
       anchor.vrf_value = vrfData.finalOutput;
-      anchor.vrf_proof = bytesToHex5(
+      anchor.vrf_proof = bytesToHex3(
         new TextEncoder().encode(JSON.stringify(vrfData.proof))
       );
     } catch {
@@ -39162,7 +39178,7 @@ var _AnchorFactory = class _AnchorFactory {
     try {
       const vrfData = await this._adapter.prove({ seedInput: vrfInputHash });
       response.vrf_value = vrfData.finalOutput;
-      response.vrf_proof = bytesToHex5(
+      response.vrf_proof = bytesToHex3(
         new TextEncoder().encode(JSON.stringify(vrfData.proof))
       );
     } catch {
@@ -39189,8 +39205,8 @@ var _AnchorFactory = class _AnchorFactory {
       mailbox_id: mailboxId,
       direction,
       seq: Number(seq),
-      nonce: bytesToHex5(nonce),
-      ciphertext: bytesToHex5(ciphertext)
+      nonce: bytesToHex3(nonce),
+      ciphertext: bytesToHex3(ciphertext)
     };
   }
   /**
@@ -39213,7 +39229,7 @@ var _AnchorFactory = class _AnchorFactory {
    */
   _finalizeSid(rawEntropy, publicKey) {
     const combined = `${rawEntropy.toLowerCase()}-${publicKey.toLowerCase()}`;
-    return bytesToHex5(
+    return bytesToHex3(
       blake2b2(new TextEncoder().encode(combined), { dkLen: 32 })
     ).toLowerCase();
   }
@@ -39296,7 +39312,7 @@ var _KKTPProtocol = class _KKTPProtocol {
       pub = keys.sig.publicKey;
     }
     if (priv instanceof Uint8Array) {
-      priv = bytesToHex5(priv);
+      priv = bytesToHex3(priv);
     }
     this.sm.kktp.myPrivSig = priv;
     this.sm.kktp.myPubSig = pub;
@@ -39585,7 +39601,7 @@ function extractResumeState(session) {
   let sessionKeyHex = null;
   const rawKey = kktp.sessionKey;
   if (rawKey instanceof Uint8Array && rawKey.length > 0) {
-    sessionKeyHex = bytesToHex5(rawKey);
+    sessionKeyHex = bytesToHex3(rawKey);
   } else if (typeof rawKey === "string" && rawKey.length > 0) {
     sessionKeyHex = rawKey;
   }
@@ -39632,7 +39648,7 @@ function applyResumeState(ctx, resume) {
     if (resume.K_session instanceof Uint8Array) {
       kktp.sessionKey = resume.K_session;
     } else if (typeof resume.K_session === "string") {
-      kktp.sessionKey = hexToBytes7(resume.K_session);
+      kktp.sessionKey = hexToBytes5(resume.K_session);
     }
   }
   if (resume.outboundSeq != null) kktp.outboundSeq = resume.outboundSeq;
@@ -39836,7 +39852,7 @@ var _SessionVault = class _SessionVault {
   exportSessions({ includeMessages = true } = {}) {
     const toHexIfBytes = /* @__PURE__ */ __name((value) => {
       if (typeof value === "string") return value;
-      if (value instanceof Uint8Array) return bytesToHex5(value);
+      if (value instanceof Uint8Array) return bytesToHex3(value);
       return null;
     }, "toHexIfBytes");
     const sessions = [];
@@ -40801,6 +40817,7 @@ var SessionPersistence = _SessionPersistence;
 
 // kktp/protocol/sessions/sessionFacade.js
 var log23 = Logger.create(LogModule.protocol.sessions.sessionFacade);
+var DEFAULT_KKTP_SEND_AMOUNT = "0.5";
 var _SessionFacade = class _SessionFacade {
   /**
    * @param {import('../../adapters/kaspaAdapter.js').KaspaAdapter} adapter - KaspaAdapter instance
@@ -40888,7 +40905,7 @@ var _SessionFacade = class _SessionFacade {
   // Session Lifecycle
   // ─────────────────────────────────────────────────────────────
   async broadcastDiscovery(meta, options = {}) {
-    const { amount = "1", toAddress, peerPubSig } = options;
+    const { amount = DEFAULT_KKTP_SEND_AMOUNT, toAddress, peerPubSig } = options;
     const ctx = this._vault.createContext(true);
     if (peerPubSig) {
       const branch = await this._keyDeriver.prepareKeyBranch(peerPubSig, true);
@@ -40923,7 +40940,7 @@ var _SessionFacade = class _SessionFacade {
     return { discovery, payload };
   }
   async connectToPeer(discoveryAnchor, options = {}) {
-    const { amount = "1", toAddress } = options;
+    const { amount = DEFAULT_KKTP_SEND_AMOUNT, toAddress } = options;
     const peerPubSig = discoveryAnchor.pub_sig;
     const branch = await this._keyDeriver.prepareKeyBranch(peerPubSig, false);
     const ctx = this._vault.createContext(false, branch.keyIndex);
@@ -40965,7 +40982,7 @@ var _SessionFacade = class _SessionFacade {
     return { response, mailboxId, payload };
   }
   async sendMessage(mailboxId, plaintext, options = {}) {
-    const { amount = "1", toAddress } = options;
+    const { amount = DEFAULT_KKTP_SEND_AMOUNT, toAddress } = options;
     const session = this._vault.getSession(mailboxId);
     if (!session) {
       throw new Error(`KKTP: No session found for mailboxId ${mailboxId}`);
@@ -41259,8 +41276,8 @@ var _LobbyCodec = class _LobbyCodec {
       version: this.version,
       senderPubSig,
       keyVersion,
-      nonce: this._bytesToHex(nonce),
-      ciphertext: this._bytesToHex(ciphertext),
+      nonce: bytesToHex3(nonce),
+      ciphertext: bytesToHex3(ciphertext),
       timestamp: Date.now()
     };
   }
@@ -41279,8 +41296,8 @@ var _LobbyCodec = class _LobbyCodec {
       throw new Error("Invalid encrypted message structure");
     }
     const aad = this._constructAAD(groupMailboxId, encrypted.keyVersion);
-    const nonce = this._hexToBytes(encrypted.nonce);
-    const ciphertext = this._hexToBytes(encrypted.ciphertext);
+    const nonce = hexToBytes5(encrypted.nonce);
+    const ciphertext = hexToBytes5(encrypted.ciphertext);
     if (nonce.length !== 24) {
       throw new Error("Invalid nonce length");
     }
@@ -41294,34 +41311,13 @@ var _LobbyCodec = class _LobbyCodec {
    * @private
    */
   _constructAAD(groupMailboxId, keyVersion) {
-    const mailboxBytes = this._hexToBytes(groupMailboxId);
+    const mailboxBytes = hexToBytes5(groupMailboxId);
     const versionBytes = new Uint8Array(4);
     new DataView(versionBytes.buffer).setUint32(0, keyVersion, false);
     const aad = new Uint8Array(mailboxBytes.length + 4);
     aad.set(mailboxBytes, 0);
     aad.set(versionBytes, mailboxBytes.length);
     return aad;
-  }
-  /**
-   * Convert bytes to hex string
-   * @private
-   */
-  _bytesToHex(bytes) {
-    return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
-  }
-  /**
-   * Convert hex string to bytes
-   * @private
-   */
-  _hexToBytes(hex) {
-    if (typeof hex !== "string" || hex.length % 2 !== 0) {
-      throw new Error("Invalid hex string");
-    }
-    const bytes = new Uint8Array(hex.length / 2);
-    for (let i = 0; i < hex.length; i += 2) {
-      bytes[i / 2] = parseInt(hex.substring(i, i + 2), 16);
-    }
-    return bytes;
   }
 };
 __name(_LobbyCodec, "LobbyCodec");
@@ -41440,18 +41436,8 @@ __name(resetLobbyContext, "resetLobbyContext");
 
 // kktp/lobby/parts/lobbyUtils.js
 import { blake2b as blake2b3 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
-function uint8ToHex(bytes) {
-  return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-__name(uint8ToHex, "uint8ToHex");
-function hexToUint8(hex) {
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < hex.length; i += 2) {
-    bytes[i / 2] = parseInt(hex.substring(i, i + 2), 16);
-  }
-  return bytes;
-}
-__name(hexToUint8, "hexToUint8");
+var uint8ToHex = bytesToHex3;
+var hexToUint8 = hexToBytes5;
 async function generateGroupKey() {
   return crypto.getRandomValues(new Uint8Array(32));
 }
@@ -41479,11 +41465,6 @@ function exportGroupKey(groupKey) {
   return uint8ToHex(groupKey);
 }
 __name(exportGroupKey, "exportGroupKey");
-function truncate(str, len = 16) {
-  if (!str) return "";
-  return str.slice(0, len);
-}
-__name(truncate, "truncate");
 
 // kktp/lobby/parts/lobbyUtxo.js
 var log25 = Logger.create(LogModule.lobby.parts.lobbyUtxo);

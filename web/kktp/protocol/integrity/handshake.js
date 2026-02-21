@@ -4,7 +4,7 @@ import {
   responseValidator,
 } from "../integrity/validator.js";
 import { canonicalize, prepareForSigning } from "../integrity/canonical.js";
-import { bytesToHex, hexToBytes } from "../utils/conversions.js";
+import { bytesToHex, hexToBytes } from "../../core/conversions.js";
 import { blake2b } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
 import { hkdf } from "https://esm.sh/@noble/hashes@1.3.0/hkdf";
 

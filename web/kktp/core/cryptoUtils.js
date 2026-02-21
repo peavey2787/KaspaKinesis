@@ -1,25 +1,15 @@
 /**
  * cryptoUtils.js - Common cryptographic helpers
+ *
+ * Conversion helpers (hexToBytes, bytesToHex) are re-exported from
+ * core/conversions.js for backward compatibility. New code should
+ * import directly from core/conversions.js.
  */
 
-export function hexToBytes(hex) {
-  if (!hex) return new Uint8Array(0);
-  const clean = hex.startsWith('0x') ? hex.slice(2) : hex;
-  const len = clean.length;
-  if (len % 2 !== 0) throw new Error('Invalid hex string');
-  const bytes = new Uint8Array(len / 2);
-  for (let i = 0; i < len; i += 2) {
-    bytes[i / 2] = parseInt(clean.slice(i, i + 2), 16);
-  }
-  return bytes;
-}
+import { hexToBytes, bytesToHex } from "./conversions.js";
 
-export function bytesToHex(bytes) {
-  if (!bytes) return '';
-  return Array.from(bytes)
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('');
-}
+// Re-export conversions for existing consumers
+export { hexToBytes, bytesToHex };
 
 function fallbackHash(data) {
   let h1 = 0x811c9dc5;

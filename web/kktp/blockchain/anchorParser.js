@@ -3,6 +3,7 @@
  */
 
 import { ANCHOR, CODE_TO_ACTION, MOVE_ACTION_CODE, decodeCoord14, movePacketSize } from "../core/constants.js";
+import { hexToBytes, bytesToHex, truncateHex, groupHex } from "../core/conversions.js";
 
 export function parseAnchor(anchorItem) {
   return formatAnchorPayload(anchorItem);
@@ -239,24 +240,6 @@ function formatAnchorPayload(anchorItem) {
   ].join("\n");
 }
 
-function hexToBytes(hex) {
-  const clean = hex.replace(/[^a-fA-F0-9]/g, "");
-  const length = Math.floor(clean.length / 2);
-  const bytes = new Uint8Array(length);
-  for (let i = 0; i < length; i++) {
-    bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
-  }
-  return bytes;
-}
-
-function bytesToHex(bytes) {
-  const parts = [];
-  for (const b of bytes) {
-    parts.push(b.toString(16).padStart(2, "0"));
-  }
-  return parts.join("");
-}
-
 function readUint32BE(bytes, offset) {
   return (
     (bytes[offset] << 24) |
@@ -287,23 +270,4 @@ function formatOutcome(outcomeCode) {
   if (outcomeCode === ANCHOR.OUTCOME_TIMEOUT) return "timeout";
   if (outcomeCode === ANCHOR.OUTCOME_CHEAT) return "cheat";
   return "unknown";
-}
-
-function truncateHex(hex, maxChars) {
-  if (hex.length <= maxChars) {
-    return hex;
-  }
-  const head = hex.slice(0, maxChars / 2);
-  const tail = hex.slice(-maxChars / 2);
-  return `${head}...${tail}`;
-}
-
-function groupHex(hex, groupBytes) {
-  const clean = hex.replace(/[^a-fA-F0-9]/g, "");
-  const charsPerGroup = Math.max(2, groupBytes * 2);
-  const chunks = [];
-  for (let i = 0; i < clean.length; i += charsPerGroup) {
-    chunks.push(clean.slice(i, i + charsPerGroup));
-  }
-  return chunks.join("\n");
 }

@@ -14,7 +14,10 @@
  * external entropy became available to the game client.
  */
 
-import { sha256, hmacSha256, hexToBytes, bytesToHex } from "../../core/cryptoUtils.js";
+import { sha256, hmacSha256 } from "../../core/cryptoUtils.js";
+import {
+  hexToBytes, bytesToHex, padOrTruncate, normalizeHexInput, safeHexToBytes,
+} from "../../core/conversions.js";
 import { ACTION_TO_CODE, ANCHOR, MOVE_ACTION_CODE } from "../../core/constants.js";
 import { fold } from "../../engine/kaspa/vrf/core/folding.js";
 import { addReason, addWarning } from "./utils.js";
@@ -30,40 +33,6 @@ const DATA_BUFFER_SIZE_STANDARD = VRF_STATE_SIZE + 1 + 1 + 1 + NIST_SIZE + BTC_S
 
 /** Extended MOVE buffer: VRF(32) + ActionCode(1) + X(2) + Y(2) + Z(2) + TimeDelta(1) + entropy(96) = 136 */
 const DATA_BUFFER_SIZE_EXTENDED = VRF_STATE_SIZE + 1 + 2 + 2 + 2 + 1 + NIST_SIZE + BTC_SIZE + KASPA_SIZE; // 136
-
-/**
- * Pad or truncate a Uint8Array to exactly the target length.
- */
-function padOrTruncate(bytes, targetLength) {
-  if (bytes.length === targetLength) return bytes;
-  const result = new Uint8Array(targetLength);
-  result.set(bytes.subarray(0, Math.min(bytes.length, targetLength)));
-  return result;
-}
-
-/**
- * Normalize hex input from strings or Uint8Array into a lowercase hex string.
- */
-function normalizeHexInput(value) {
-  if (!value) return "";
-  if (value instanceof Uint8Array) return bytesToHex(value);
-  if (typeof value === "string") {
-    return value.toLowerCase().replace(/^0x/, "");
-  }
-  return "";
-}
-
-/**
- * Safely convert a hex string to Uint8Array, returning zero-filled buffer on failure.
- */
-function safeHexToBytes(hex, size) {
-  if (!hex || typeof hex !== "string") return new Uint8Array(size);
-  try {
-    return padOrTruncate(hexToBytes(hex), size);
-  } catch {
-    return new Uint8Array(size);
-  }
-}
 
 /**
  * Replay and verify the entire VRF chain for a game session.

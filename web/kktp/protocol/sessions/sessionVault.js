@@ -1,7 +1,7 @@
 // kktp/protocol/sessions/sessionVault.js
 // Session Map Management, Persistence Timers, Export/Restore Logic
 
-import { bytesToHex } from "../utils/conversions.js";
+import { bytesToHex } from "../../core/conversions.js";
 import {
   extractResumeState,
   applyResumeState,

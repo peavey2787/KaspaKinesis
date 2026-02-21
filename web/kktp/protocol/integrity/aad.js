@@ -1,5 +1,5 @@
 // kktp-core/protocol/aad.js
-import { hexToBytes } from "../utils/conversions.js";
+import { hexToBytes } from "../../core/conversions.js";
 
 /**
  * Constructs the Associated Data (AAD) buffer for XChaCha20-Poly1305.

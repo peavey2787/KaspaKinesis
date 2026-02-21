@@ -2,7 +2,8 @@
  * finalResult.js - Final result hash verification for cheating audit
  */
 
-import { bytesToHex, sha256 } from "../../core/cryptoUtils.js";
+import { bytesToHex } from "../../core/conversions.js";
+import { sha256 } from "../../core/cryptoUtils.js";
 import { equalsHex } from "./utils.js";
 
 export async function verifyFinalResultHash(finalData) {

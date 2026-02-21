@@ -13,10 +13,10 @@
  */
 
 import {
-  ANCHOR, CODE_TO_ACTION, BLOCKCHAIN,
+  ANCHOR, CODE_TO_ACTION,
   MOVE_ACTION_CODE, decodeCoord14, movePacketSize,
 } from "../../core/constants.js";
-import { hexToBytes, bytesToHex } from "../../core/cryptoUtils.js";
+import { hexToBytes, bytesToHex } from "../../core/conversions.js";
 
 // ─────────────────────────────────────────────────────────────
 // Public API
