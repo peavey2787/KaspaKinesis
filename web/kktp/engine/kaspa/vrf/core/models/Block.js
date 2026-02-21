@@ -1,26 +1,26 @@
 export class Block {
   constructor(data) {
     // --- CORE IDENTITY ---
-    this.hash = data.hash;
-    this.source = data.source || "kaspa";
-    this.pulseIndex = data.pulseIndex || 0;
+    this.hash = data?.hash;
+    this.source = data?.source || "kaspa";
+    this.pulseIndex = data?.pulseIndex || 0;
 
     // Temporal Data (MS from Kaspa)
-    this.timestamp = data.timestamp || data.time || data.timeStamp || 0;
+    this.timestamp = data?.timestamp || data?.time || data?.timeStamp || 0;
 
     // --- PROVABILITY & DAG DATA ---
-    this.blueScore = data.blueScore || 0;
-    this.daaScore = data.daaScore || 0; // Essential for window-based VRF
-    this.parents = data.parents || [];
+    this.blueScore = data?.blueScore || 0;
+    this.daaScore = data?.daaScore || 0; // Essential for window-based VRF
+    this.parents = data?.parents || [];
 
     // Cryptographic signature/proof
-    this.signature = data.signatureValue || data.signature || "";
+    this.signature = data?.signatureValue || data?.signature || "";
 
     // VRF Seed: Entropy source
-    this.seedValue = data.seedValue || data.hash;
+    this.seedValue = data?.seedValue || data?.hash;
 
     // --- CONSENSUS STATE ---
-    this.confirms = data.confirms || 0;
+    this.confirms = data?.confirms || 0;
     this.isFinal =
       this.source === "nist" || this.confirms >= 20 || !!this.blueScore;
   }

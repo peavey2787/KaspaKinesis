@@ -11,6 +11,9 @@ let _blockBuffer = [];
 let _subscribed = false;
 let _unsubscribe = null;
 
+/** Pending waiters: { resolve, reject, required, timeoutId } */
+let _waitForResolvers = [];
+
 /**
  * Subscribe to live blocks from kaspaPortal
  * Call this once during initialization
@@ -72,6 +75,17 @@ function _addBlockToBuffer(cleanBlock) {
 
   // Optional: only update if you really need the 'confirms' property updated in real-time
   _updateConfirmations();
+
+  // Notify any waitForBlocks waiters
+  const required = _blockBuffer.length;
+  if (_waitForResolvers.length > 0) {
+    const satisfied = _waitForResolvers.filter((w) => w.required <= required);
+    _waitForResolvers = _waitForResolvers.filter((w) => w.required > required);
+    for (const w of satisfied) {
+      if (w.timeoutId) clearTimeout(w.timeoutId);
+      w.resolve();
+    }
+  }
 }
 
 /**
@@ -105,6 +119,41 @@ export function clearBlockBuffer() {
  */
 export function hasEnoughBlocks(n) {
   return _blockBuffer.length >= n;
+}
+
+/**
+ * Wait until the buffer has at least n blocks (or timeout).
+ * Use after subscribeToBlocks() so the first block can arrive.
+ * @param {number} n - Minimum number of blocks (e.g. 1 for "first block")
+ * @param {number} [timeoutMs=15000] - Max wait in ms
+ * @returns {Promise<void>}
+ */
+export function waitForBlocks(n = 1, timeoutMs = 15000) {
+  if (n <= 0 || !Number.isInteger(n)) {
+    return Promise.reject(new Error("waitForBlocks: n must be a positive integer"));
+  }
+  if (_blockBuffer.length >= n) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const timeoutId = setTimeout(() => {
+      const idx = _waitForResolvers.findIndex((w) => w.reject === reject);
+      if (idx !== -1) {
+        _waitForResolvers.splice(idx, 1);
+      }
+      reject(
+        new Error(
+          `waitForBlocks: timed out after ${timeoutMs}ms (have ${_blockBuffer.length}, need ${n} Kaspa blocks)`,
+        ),
+      );
+    }, timeoutMs);
+    _waitForResolvers.push({
+      resolve,
+      reject,
+      required: n,
+      timeoutId,
+    });
+  });
 }
 
 /**

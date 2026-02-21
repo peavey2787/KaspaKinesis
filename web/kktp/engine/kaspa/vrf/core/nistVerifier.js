@@ -280,8 +280,6 @@ export const NistVerifier = {
         e: bytesToBase64Url(rawE),
       });
 
-      log.debug("NistVerifier: secureContext =", window.isSecureContext);
-      log.debug("NistVerifier: crypto.subtle =", !!crypto?.subtle);
       log.debug("NistVerifier: n length =", NIST_JWK.n?.length);
       log.debug("NistVerifier: e length =", NIST_JWK.e?.length);
       log.debug(

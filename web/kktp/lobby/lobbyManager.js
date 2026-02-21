@@ -358,6 +358,13 @@ export class LobbyManager {
       return { lobbyId, discovery, groupMailboxId, joinCode };
     } catch (err) {
       this._setState(LOBBY_STATES.IDLE);
+      if (err?.details) {
+        log.warn("KKTP Lobby: Host failed (VRF randomness)", {
+          message: err.message,
+          full: err.details.full ?? "(none)",
+          partial: err.details.partial ?? "(none)",
+        });
+      }
       throw err;
     }
   }

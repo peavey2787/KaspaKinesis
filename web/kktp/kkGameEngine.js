@@ -51,6 +51,10 @@ import { MoveEvent } from "./blockchain/moveProcessor.js";
 import { parseHeartbeatHex, enrichMoves } from "./blockchain/anchor/heartbeatParser.js";
 import { Logger, LogModule } from "./core/logger.js";
 import { BLOCKCHAIN } from "./core/constants.js";
+import {
+  setRandomBytesProvider,
+  refillRandomBuffer,
+} from "./core/randomBytes.js";
 
 const log = Logger.create(LogModule.kktp.kkGameEngine);
 
@@ -431,6 +435,17 @@ export class KKGameEngine {
           TIMEOUTS.VRF,
           "VRF initialization timed out"
         );
+
+        // 9. Wait for first Kaspa block so VRF buffer has data before refill
+        await this._withTimeout(
+          this._adapter.waitForKaspaBlocks(1, 15000),
+          20000,
+          "Waiting for Kaspa blocks timed out"
+        );
+
+        // 10. Wire VRF random bytes and Wait for Entropy gate (so sendMessage never sees empty pool)
+        setRandomBytesProvider(this._adapter.getRandomBytes.bind(this._adapter));
+        await refillRandomBuffer();
 
         this._state = GameState.READY;
         this._emit(GameEvent.INITIALIZED, {

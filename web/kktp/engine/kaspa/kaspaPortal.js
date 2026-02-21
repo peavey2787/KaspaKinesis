@@ -1,3 +1,4 @@
+import { hexToBytes } from "../../core/conversions.js";
 import { TransportFacade } from "./transport/transportFacade.js";
 import { IdentityFacade } from "./identity/identityFacade.js";
 import {
@@ -1167,6 +1168,18 @@ export class KaspaPortal {
   }
 
   /**
+   * Wait until at least n Kaspa blocks are available for VRF (e.g. before refillRandomBuffer).
+   * @param {number} [n=1] - Minimum blocks (1 = first block)
+   * @param {number} [timeoutMs=15000] - Max wait in ms
+   * @returns {Promise<void>}
+   */
+  async waitForKaspaBlocks(n = 1, timeoutMs = 15000) {
+    if (this.vrf) {
+      await this.vrf.waitForKaspaBlocks(n, timeoutMs);
+    }
+  }
+
+  /**
    * Generate a verifiable random proof using blockchain entropy.
    *
    * @param {Object} options - VRF options
@@ -1290,6 +1303,27 @@ export class KaspaPortal {
       iterations: 3,
     });
     return result.finalOutput;
+  }
+
+  /**
+   * Get n random bytes from VRF pipeline (partial entropy). Use for nonces, group keys, etc.
+   * @param {number} n - Number of bytes (typical: 24 or 32)
+   * @returns {Promise<Uint8Array>}
+   */
+  async getRandomBytes(n) {
+    if (n <= 0 || !Number.isInteger(n)) {
+      throw new Error("getRandomBytes: n must be a positive integer");
+    }
+    let out = new Uint8Array(0);
+    while (out.length < n) {
+      const hex = await this.generatePartialRandomness();
+      const bytes = hexToBytes(hex);
+      const combined = new Uint8Array(out.length + bytes.length);
+      combined.set(out);
+      combined.set(bytes, out.length);
+      out = combined;
+    }
+    return out.slice(0, n);
   }
 }
 

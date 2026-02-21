@@ -6,6 +6,7 @@ import {
   subscribeToBlocks,
   unsubscribeFromBlocks,
   hasEnoughBlocks,
+  waitForBlocks,
 } from "./core/fetcher/index.js";
 import { hexToBinary, sha256Hash } from "./core/crypto.js";
 import { hexToUtf8 } from "../utilities/utilities.js";
@@ -55,6 +56,17 @@ export class VRFFacade {
    */
   hasEnoughBlocks(n = 6) {
     return hasEnoughBlocks(n);
+  }
+
+  /**
+   * Wait until at least n Kaspa blocks are in the buffer (e.g. after initVRF).
+   * Use before refillRandomBuffer so VRF entropy has blocks available.
+   * @param {number} [n=1] - Minimum blocks (1 = first block)
+   * @param {number} [timeoutMs=15000] - Max wait in ms
+   * @returns {Promise<void>}
+   */
+  waitForKaspaBlocks(n = 1, timeoutMs = 15000) {
+    return waitForBlocks(n, timeoutMs);
   }
 
   /**

@@ -1,4 +1,5 @@
 // dh_encryption.js
+import { sha256 } from "https://esm.sh/@noble/hashes@1.3.0/sha256";
 import {
   encryptXChaCha20Poly1305,
   decryptXChaCha20Poly1305,
@@ -62,11 +63,8 @@ export class DHSession {
       true,
     );
 
-    // Derive session key (hash the shared secret)
-    const digest = await window.crypto.subtle.digest(
-      "SHA-256",
-      this.sharedSecretBytes,
-    );
+    // Derive session key (hash the shared secret via @noble/hashes)
+    const digest = sha256(this.sharedSecretBytes);
     const sessionKey = new Uint8Array(digest);
     this.sessionKey = sessionKey;
 

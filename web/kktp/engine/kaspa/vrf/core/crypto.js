@@ -1,7 +1,8 @@
-import { logError } from "./logs/logger.js";
+import { sha256 } from "https://esm.sh/@noble/hashes@1.3.0/sha256";
+import { logError, logInfo } from "./logs/logger.js";
 // Core cryptographic and conversion helpers for the beacon
 
-// Throws on error, never silently falls back
+// Throws on error, never silently falls back. Uses @noble/hashes (no browser crypto).
 export async function sha256Hash(input) {
   // Accepts: string (hex or utf8) or Uint8Array
   let data;
@@ -17,25 +18,8 @@ export async function sha256Hash(input) {
   } else {
     throw new Error("sha256Hash: input must be string or Uint8Array");
   }
-  // Browser only: use Web Crypto API
-  if (
-    typeof window !== "undefined" &&
-    window.crypto &&
-    window.crypto.subtle &&
-    window.crypto.subtle.digest
-  ) {
-    try {
-      const hashBuffer = await window.crypto.subtle.digest("SHA-256", data);
-      const hashArray = Array.from(new Uint8Array(hashBuffer));
-      return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
-    } catch (e) {
-      logError({ msg: "sha256Hash (browser) failed", error: e });
-      throw e;
-    }
-  }
-  throw new Error(
-    "sha256Hash: No supported crypto backend found (browser only)",
-  );
+  const out = sha256(data);
+  return bytesToHex(out);
 }
 
 // Convert hex string to byte array (validates input)
@@ -161,7 +145,7 @@ export async function runSha256TestVectors() {
       throw new Error("SHA-256 test vector failed");
     }
   }
-  LogInfo({ msg: "SHA-256 test vectors passed" });
+  logInfo("SHA-256 test vectors passed");
 }
 
 // Convert byte array to hex string

@@ -7,6 +7,7 @@ import { canonicalize, prepareForSigning } from "../integrity/canonical.js";
 import { Logger, LogModule } from "../../core/logger.js";
 
 // Internal Services
+import { generateSecureId } from "../utils/secureId.js";
 import {
   KeyDeriver,
   SessionVault,
@@ -19,6 +20,8 @@ import {
 
 const log = Logger.create(LogModule.protocol.sessions.sessionFacade);
 const DEFAULT_KKTP_SEND_AMOUNT = "0.5";
+const POOL_REFILL_SIZE = 10;
+const POOL_REFILL_THRESHOLD = 3;
 
 /**
  * SessionFacade - Clean public API for KKTP session management.
@@ -150,7 +153,21 @@ export class SessionFacade {
       ctx.sm.kktp.prederivedKeys = branch.prederivedKeys;
     }
 
-    const { discovery } = await ctx.protocol.createDiscoveryAnchor(meta);
+    let discovery;
+    try {
+      const out = await ctx.protocol.createDiscoveryAnchor(meta);
+      discovery = out.discovery;
+    } catch (err) {
+      const details = err?.details;
+      const fullMsg = details?.full ?? err?.cause?.message;
+      const partialMsg = details?.partial;
+      log.warn("KKTP: discovery anchor creation failed (VRF)", {
+        message: err?.message,
+        full: fullMsg ?? "(none)",
+        partial: partialMsg ?? "(none)",
+      });
+      throw err;
+    }
 
     this._vault.setPendingDiscovery(discovery.sid, {
       ...ctx,
@@ -206,10 +223,13 @@ export class SessionFacade {
       discovery: discoveryAnchor,
       response,
       messages: [],
+      pendingMessageIds: [],
+      messageIdCounter: 0,
       peerPubSig: discoveryAnchor.pub_sig,
       isInitiator: false,
       createdAt: Date.now(),
     });
+    this._refillIdPool(mailboxId);
 
     const payload = buildAnchorPayload(response);
     const address = toAddress ?? (await this._adapter.getAddress());
@@ -266,8 +286,9 @@ export class SessionFacade {
     });
 
     session.messages = session.messages || [];
+    const id = await this._nextMessageId(mailboxId);
     session.messages.push({
-      id: crypto.randomUUID(),
+      id,
       direction: session.sm.isInitiator ? "AtoB" : "BtoA",
       plaintext,
       timestamp: Date.now(),
@@ -337,6 +358,69 @@ export class SessionFacade {
 
   async resumeSession(options) {
     return await this._handover.resumeSession(options);
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // Message ID pool (VRF-only; sync-safe for _handleIncomingMessage)
+  // ─────────────────────────────────────────────────────────────
+
+  /**
+   * Refill the session's pendingMessageIds pool. Re-entrancy guard prevents concurrent refills.
+   * @param {string} mailboxId
+   */
+  _refillIdPool(mailboxId) {
+    const session = this._vault.getSession(mailboxId);
+    if (!session) return;
+    if (session._isRefilling) return;
+
+    session._isRefilling = true;
+
+    (async () => {
+      try {
+        for (let i = 0; i < POOL_REFILL_SIZE; i++) {
+          const s = this._vault.getSession(mailboxId);
+          if (!s) break;
+          const context = `msg:${mailboxId}:${s.messageIdCounter}`;
+          s.messageIdCounter += 1;
+          const id = await generateSecureId(this._adapter, context);
+          s.pendingMessageIds = s.pendingMessageIds || [];
+          s.pendingMessageIds.push(id);
+        }
+      } catch (err) {
+        log.warn("KKTP: ID pool refill failed", { mailboxId: mailboxId?.slice(0, 8), error: err?.message });
+      } finally {
+        const s = this._vault.getSession(mailboxId);
+        if (s) s._isRefilling = false;
+        this._vault.schedulePersist(mailboxId);
+      }
+    })();
+  }
+
+  /**
+   * Get one message ID for outbound use (async). Uses pool or generates on demand.
+   * @param {string} mailboxId
+   * @returns {Promise<string>}
+   */
+  async _nextMessageId(mailboxId) {
+    const session = this._vault.getSession(mailboxId);
+    if (!session) throw new Error(`KKTP: No session for mailboxId ${mailboxId}`);
+
+    session.pendingMessageIds = session.pendingMessageIds || [];
+    if (session.messageIdCounter == null) session.messageIdCounter = 0;
+
+    if (session.pendingMessageIds.length > 0) {
+      const id = session.pendingMessageIds.shift();
+      if (session.pendingMessageIds.length < POOL_REFILL_THRESHOLD) {
+        this._refillIdPool(mailboxId);
+      }
+      return id;
+    }
+
+    const context = `msg:${mailboxId}:out:${session.messageIdCounter}`;
+    session.messageIdCounter += 1;
+    const id = await generateSecureId(this._adapter, context);
+    this._refillIdPool(mailboxId);
+    return id;
   }
 
   // ─────────────────────────────────────────────────────────────
@@ -465,10 +549,13 @@ export class SessionFacade {
         discovery: pending.discovery,
         response: anchor,
         messages: [],
+        pendingMessageIds: [],
+        messageIdCounter: 0,
         peerPubSig: responderPubSig,
         isInitiator: true,
         createdAt: Date.now(),
       });
+      this._refillIdPool(mailboxId);
 
       // For 1:1 sessions, remove the pending discovery (only one response expected)
       // For lobbies, keep it active so more peers can join
@@ -529,6 +616,9 @@ export class SessionFacade {
       return { type: "message_ignored", mailboxId };
     }
 
+    if (!Array.isArray(session.pendingMessageIds)) session.pendingMessageIds = [];
+    if (session._messageNonceCounter == null) session._messageNonceCounter = 0;
+
     const plaintexts = session.sm.receiveMessage(msgObject);
     if (plaintexts && plaintexts.length > 0) {
       session.messages = session.messages || [];
@@ -553,21 +643,66 @@ export class SessionFacade {
           continue;
         }
 
-        // Otherwise, add as a new inbound message
-        session.messages.push({
-          id: crypto.randomUUID(),
-          direction: msgObject.direction,
-          plaintext,
-          timestamp: Date.now(),
-          status: "confirmed",
-          isOutbound: false,
-        });
+        // New inbound message: id from pool or deferred patch (sync-safe)
+        if (session.pendingMessageIds.length > 0) {
+          const id = session.pendingMessageIds.shift();
+          if (session.pendingMessageIds.length < POOL_REFILL_THRESHOLD) {
+            this._refillIdPool(mailboxId);
+          }
+          session.messages.push({
+            id,
+            direction: msgObject.direction,
+            plaintext,
+            timestamp: Date.now(),
+            status: "confirmed",
+            isOutbound: false,
+          });
+        } else {
+          log.warn("KKTP: message ID pool empty for mailbox", { mailboxId: mailboxId?.slice(0, 8) });
+          const pendingNonce = session._messageNonceCounter++;
+          session.messages.push({
+            id: null,
+            isPending: true,
+            pendingNonce,
+            direction: msgObject.direction,
+            plaintext,
+            timestamp: Date.now(),
+            status: "confirmed",
+            isOutbound: false,
+          });
+          this._patchPendingMessageId(mailboxId, pendingNonce);
+        }
       }
 
       this._vault.schedulePersist(mailboxId);
     }
 
     return { type: "messages", mailboxId, messages: plaintexts || [] };
+  }
+
+  /**
+   * Fire-and-forget: generate VRF id and patch the message with matching pendingNonce. Try/catch to avoid unhandled rejection.
+   * @param {string} mailboxId
+   * @param {number} pendingNonce
+   */
+  _patchPendingMessageId(mailboxId, pendingNonce) {
+    (async () => {
+      try {
+        const id = await generateSecureId(this._adapter, `msg:${mailboxId}:in`);
+        const session = this._vault.getSession(mailboxId);
+        if (!session?.messages) return;
+        const msg = session.messages.find(
+          (m) => m.isPending === true && m.pendingNonce === pendingNonce,
+        );
+        if (!msg) return;
+        msg.id = id;
+        delete msg.isPending;
+        delete msg.pendingNonce;
+        this._vault.schedulePersist(mailboxId);
+      } catch (err) {
+        log.warn("KKTP: patch pending message id failed", { mailboxId: mailboxId?.slice(0, 8), error: err?.message });
+      }
+    })();
   }
 
   // ─────────────────────────────────────────────────────────────

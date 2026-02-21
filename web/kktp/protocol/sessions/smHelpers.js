@@ -148,6 +148,8 @@ export function extractResumeState(session) {
     discovery: session?.discovery || null,
     response: session?.response || null,
     messages: session?.messages || [],
+    messageIdCounter: session?.messageIdCounter ?? 0,
+    pendingMessageIds: Array.isArray(session?.pendingMessageIds) ? session.pendingMessageIds : [],
   };
 }
 
@@ -213,6 +215,10 @@ export function applyResumeState(ctx, resume) {
   // Restore identity keys if present
   if (resume.my_pub_sig) kktp.myPubSig = resume.my_pub_sig;
   if (resume.remote_pub_sig) kktp.peerPubSig = resume.remote_pub_sig;
+
+  // Restore message ID pool state (persisted for uniqueness across restarts)
+  if (resume.messageIdCounter != null) ctx.messageIdCounter = resume.messageIdCounter;
+  if (Array.isArray(resume.pendingMessageIds)) ctx.pendingMessageIds = resume.pendingMessageIds;
 }
 
 /**

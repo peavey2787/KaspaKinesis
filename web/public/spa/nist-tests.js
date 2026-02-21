@@ -24188,6 +24188,20 @@ function cn(...inputs) {
 }
 __name(cn, "cn");
 
+// kktp/core/conversions.js
+function hexToBytes2(hex2) {
+  if (!hex2) return new Uint8Array(0);
+  const clean = hex2.startsWith("0x") ? hex2.slice(2) : hex2;
+  if (clean.length % 2 !== 0) throw new Error("Invalid hex string: odd length");
+  if (!/^[0-9a-fA-F]*$/.test(clean)) throw new Error("Invalid hex string: bad charset");
+  const bytes = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < clean.length; i += 2) {
+    bytes[i / 2] = parseInt(clean.substring(i, i + 2), 16);
+  }
+  return bytes;
+}
+__name(hexToBytes2, "hexToBytes");
+
 // kktp/engine/kaspa/kas-wasm/kaspa.js
 var wasm;
 var heap = new Array(128).fill(void 0);
@@ -33618,7 +33632,7 @@ function bytesToHex(bytes) {
   return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 __name(bytesToHex, "bytesToHex");
-function hexToBytes2(hex2) {
+function hexToBytes3(hex2) {
   if (hex2.startsWith("0x")) hex2 = hex2.slice(2);
   if (hex2.length !== 64 && hex2.length !== 66) {
     throw new Error(
@@ -33631,7 +33645,7 @@ function hexToBytes2(hex2) {
   }
   return arr;
 }
-__name(hexToBytes2, "hexToBytes");
+__name(hexToBytes3, "hexToBytes");
 function hexToUtf8(hex2) {
   if (typeof hex2 !== "string" || hex2.length === 0) return "";
   if (hex2.length % 2 !== 0) throw new Error("Invalid hex string length");
@@ -33680,7 +33694,7 @@ function dehydrateBlock(block) {
 }
 __name(dehydrateBlock, "dehydrateBlock");
 function getPublicKeyBytes(prvKeyHex) {
-  const prvKeyBytes = hexToBytes2(prvKeyHex);
+  const prvKeyBytes = hexToBytes3(prvKeyHex);
   const pubKeyBytes = secp.getPublicKey(prvKeyBytes, true);
   return pubKeyBytes;
 }
@@ -38336,6 +38350,7 @@ __name(_IntelligenceFacade, "IntelligenceFacade");
 var IntelligenceFacade = _IntelligenceFacade;
 
 // kktp/engine/kaspa/crypto/dh_encryption.js
+import { sha256 } from "https://esm.sh/@noble/hashes@1.3.0/sha256";
 import * as secp2 from "https://esm.sh/@noble/secp256k1";
 var _DHSession = class _DHSession {
   constructor() {
@@ -38361,8 +38376,8 @@ var _DHSession = class _DHSession {
     } else {
       this.myPublicKeyHex = getPublicKeyHex(privateKeyHex);
     }
-    this.myPrivateKeyBytes = hexToBytes2(privateKeyHex);
-    this.myPublicKeyBytes = hexToBytes2(this.myPublicKeyHex);
+    this.myPrivateKeyBytes = hexToBytes3(privateKeyHex);
+    this.myPublicKeyBytes = hexToBytes3(this.myPublicKeyHex);
     return {
       type: "DH_INIT",
       publicKey: this.myPublicKeyHex,
@@ -38374,16 +38389,13 @@ var _DHSession = class _DHSession {
    */
   async respondToHandshake(peerPublicKeyHex) {
     this.peerPublicKeyHex = peerPublicKeyHex;
-    this.peerPublicKeyBytes = hexToBytes2(peerPublicKeyHex);
+    this.peerPublicKeyBytes = hexToBytes3(peerPublicKeyHex);
     this.sharedSecretBytes = secp2.getSharedSecret(
       this.myPrivateKeyBytes,
       this.peerPublicKeyBytes,
       true
     );
-    const digest = await window.crypto.subtle.digest(
-      "SHA-256",
-      this.sharedSecretBytes
-    );
+    const digest = sha256(this.sharedSecretBytes);
     const sessionKey = new Uint8Array(digest);
     this.sessionKey = sessionKey;
     return {
@@ -38397,7 +38409,7 @@ var _DHSession = class _DHSession {
    */
   deriveSharedSecret(peerPublicKeyHex) {
     this.peerPublicKeyHex = peerPublicKeyHex;
-    this.peerPublicKeyBytes = hexToBytes2(peerPublicKeyHex);
+    this.peerPublicKeyBytes = hexToBytes3(peerPublicKeyHex);
     this.sharedSecretBytes = secp2.getSharedSecret(
       this.myPrivateKeyBytes,
       this.peerPublicKeyBytes,
@@ -38505,6 +38517,9 @@ var _FoldingExtractionError = class _FoldingExtractionError extends Error {
 __name(_FoldingExtractionError, "FoldingExtractionError");
 var FoldingExtractionError = _FoldingExtractionError;
 
+// kktp/engine/kaspa/vrf/core/crypto.js
+import { sha256 as sha2562 } from "https://esm.sh/@noble/hashes@1.3.0/sha256";
+
 // kktp/engine/kaspa/vrf/core/logs/logger.js
 var currentProvider = console;
 var noopLogger = {
@@ -38553,7 +38568,7 @@ async function sha256Hash(input) {
   let data;
   if (typeof input === "string") {
     if (/^[0-9a-fA-F]+$/.test(input) && input.length % 2 === 0) {
-      data = hexToBytes3(input);
+      data = hexToBytes4(input);
     } else {
       data = new TextEncoder().encode(input);
     }
@@ -38562,22 +38577,11 @@ async function sha256Hash(input) {
   } else {
     throw new Error("sha256Hash: input must be string or Uint8Array");
   }
-  if (typeof window !== "undefined" && window.crypto && window.crypto.subtle && window.crypto.subtle.digest) {
-    try {
-      const hashBuffer = await window.crypto.subtle.digest("SHA-256", data);
-      const hashArray = Array.from(new Uint8Array(hashBuffer));
-      return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
-    } catch (e) {
-      logError({ msg: "sha256Hash (browser) failed", error: e });
-      throw e;
-    }
-  }
-  throw new Error(
-    "sha256Hash: No supported crypto backend found (browser only)"
-  );
+  const out = sha2562(data);
+  return bytesToHex2(out);
 }
 __name(sha256Hash, "sha256Hash");
-function hexToBytes3(hex2) {
+function hexToBytes4(hex2) {
   if (typeof hex2 !== "string" || hex2.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hex2)) {
     logError({ msg: "hexToBytes: Invalid hex input", hex: hex2 });
     throw new Error("hexToBytes: Input must be even-length hex string");
@@ -38597,7 +38601,7 @@ function hexToBytes3(hex2) {
   }
   return new Uint8Array(bytes);
 }
-__name(hexToBytes3, "hexToBytes");
+__name(hexToBytes4, "hexToBytes");
 function bytesToPositions(bytes, count) {
   const positions = [];
   for (let i = 0; i < count && i < bytes.length; i++) {
@@ -38626,7 +38630,7 @@ function getBitFromHash(hexHash, pos) {
     logError({ msg: "getBitFromHash: Invalid pos", pos });
     throw new Error("getBitFromHash: pos must be 0-255");
   }
-  const bytes = hexToBytes3(hexHash);
+  const bytes = hexToBytes4(hexHash);
   const bitIndex = pos % (bytes.length * 8);
   const byteIndex = Math.floor(bitIndex / 8);
   const bitOffset = 7 - bitIndex % 8;
@@ -38634,6 +38638,10 @@ function getBitFromHash(hexHash, pos) {
   return (byte >> bitOffset & 1).toString();
 }
 __name(getBitFromHash, "getBitFromHash");
+function bytesToHex2(bytes) {
+  return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+__name(bytesToHex2, "bytesToHex");
 
 // kktp/engine/kaspa/vrf/core/extractor.js
 async function extractBits(blocks, positions, logAnomaly, opts = {}) {
@@ -38728,7 +38736,7 @@ async function sha256FoldingRule(previousOutput, numPositions) {
   try {
     while (hashBytes.length < bytesNeeded) {
       const hash = await sha256Hash(hashInput);
-      const chunk = Array.from(hexToBytes3(hash));
+      const chunk = Array.from(hexToBytes4(hash));
       if (!hashLength) hashLength = chunk.length * 8;
       for (let b of chunk) hashBytes.push(b);
       hashInput = hash;
@@ -38778,7 +38786,7 @@ async function getInitialPositions(numPositions, seed = "beacon") {
   let hash, bytes;
   try {
     hash = await sha256Hash(seed);
-    bytes = Array.from(hexToBytes3(hash));
+    bytes = Array.from(hexToBytes4(hash));
   } catch (e) {
     try {
       logError({
@@ -38858,7 +38866,7 @@ async function whitenEntropy(bitstring) {
     throw new Error("bitstring must be a binary string");
   }
   const hash = await sha256Hash(bitstring);
-  const bytes = hexToBytes3(hash);
+  const bytes = hexToBytes4(hash);
   const whitened = Array.from(bytes).map((b) => b.toString(2).padStart(8, "0")).join("");
   try {
     logInfo({ msg: "Final whitening complete", originalLength: bitstring.length });
@@ -39023,16 +39031,16 @@ __name(fold, "fold");
 // kktp/engine/kaspa/vrf/core/models/Block.js
 var _Block = class _Block {
   constructor(data) {
-    this.hash = data.hash;
-    this.source = data.source || "kaspa";
-    this.pulseIndex = data.pulseIndex || 0;
-    this.timestamp = data.timestamp || data.time || data.timeStamp || 0;
-    this.blueScore = data.blueScore || 0;
-    this.daaScore = data.daaScore || 0;
-    this.parents = data.parents || [];
-    this.signature = data.signatureValue || data.signature || "";
-    this.seedValue = data.seedValue || data.hash;
-    this.confirms = data.confirms || 0;
+    this.hash = data?.hash;
+    this.source = data?.source || "kaspa";
+    this.pulseIndex = data?.pulseIndex || 0;
+    this.timestamp = data?.timestamp || data?.time || data?.timeStamp || 0;
+    this.blueScore = data?.blueScore || 0;
+    this.daaScore = data?.daaScore || 0;
+    this.parents = data?.parents || [];
+    this.signature = data?.signatureValue || data?.signature || "";
+    this.seedValue = data?.seedValue || data?.hash;
+    this.confirms = data?.confirms || 0;
     this.isFinal = this.source === "nist" || this.confirms >= 20 || !!this.blueScore;
   }
   /**
@@ -39091,8 +39099,10 @@ var CONFIG = {
   // API call throttling (ms)
   BTC_API_THROTTLE: 2e3,
   // 2 seconds between calls
-  QRNG_API_THROTTLE: 6e4
+  QRNG_API_THROTTLE: 6e4,
   // 1 minute between calls
+  // BTC proxy base URL (e.g. same-origin). Set by app at init; do not read location in library.
+  btcProxyBaseUrl: null
 };
 
 // kktp/engine/kaspa/vrf/core/constants.js
@@ -39162,7 +39172,11 @@ function setQrngCache(provider, length, result) {
 __name(setQrngCache, "setQrngCache");
 
 // kktp/engine/kaspa/vrf/core/fetcher/bitcoin.js
-var API_URL = typeof window !== "undefined" ? `${window.location.origin}/api/proxy/btc-blocks` : "https://mempool.space/api/v1/blocks";
+function getBtcApiUrl() {
+  const base = CONFIG.btcProxyBaseUrl;
+  return base ? `${base}/api/proxy/btc-blocks` : "https://mempool.space/api/v1/blocks";
+}
+__name(getBtcApiUrl, "getBtcApiUrl");
 var lastBtcApiCall = 0;
 async function getBitcoinBlocks(n = BTC_BLOCK_COUNT) {
   if (!Number.isInteger(n) || n <= 0)
@@ -39191,7 +39205,7 @@ async function getBitcoinBlocks(n = BTC_BLOCK_COUNT) {
     try {
       lastBtcApiCall = Date.now();
       logInfo(`Requesting BTC blocks (attempt ${attempt}/${MAX_RETRIES})...`);
-      const response = await fetch(API_URL);
+      const response = await fetch(getBtcApiUrl());
       if (!response.ok)
         throw new Error(
           `API Error: ${response.status} ${response.statusText}`
@@ -39242,6 +39256,7 @@ var BUFFER_SIZE = 20;
 var _blockBuffer = [];
 var _subscribed = false;
 var _unsubscribe = null;
+var _waitForResolvers = [];
 async function subscribeToBlocks() {
   if (_subscribed) {
     logInfo("Already subscribed to Kaspa blocks");
@@ -39278,6 +39293,15 @@ function _addBlockToBuffer(cleanBlock) {
     _blockBuffer.pop();
   }
   _updateConfirmations();
+  const required = _blockBuffer.length;
+  if (_waitForResolvers.length > 0) {
+    const satisfied = _waitForResolvers.filter((w) => w.required <= required);
+    _waitForResolvers = _waitForResolvers.filter((w) => w.required > required);
+    for (const w of satisfied) {
+      if (w.timeoutId) clearTimeout(w.timeoutId);
+      w.resolve();
+    }
+  }
 }
 __name(_addBlockToBuffer, "_addBlockToBuffer");
 function _updateConfirmations() {
@@ -39290,6 +39314,34 @@ function hasEnoughBlocks(n) {
   return _blockBuffer.length >= n;
 }
 __name(hasEnoughBlocks, "hasEnoughBlocks");
+function waitForBlocks(n = 1, timeoutMs = 15e3) {
+  if (n <= 0 || !Number.isInteger(n)) {
+    return Promise.reject(new Error("waitForBlocks: n must be a positive integer"));
+  }
+  if (_blockBuffer.length >= n) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const timeoutId = setTimeout(() => {
+      const idx = _waitForResolvers.findIndex((w) => w.reject === reject);
+      if (idx !== -1) {
+        _waitForResolvers.splice(idx, 1);
+      }
+      reject(
+        new Error(
+          `waitForBlocks: timed out after ${timeoutMs}ms (have ${_blockBuffer.length}, need ${n} Kaspa blocks)`
+        )
+      );
+    }, timeoutMs);
+    _waitForResolvers.push({
+      resolve,
+      reject,
+      required: n,
+      timeoutId
+    });
+  });
+}
+__name(waitForBlocks, "waitForBlocks");
 async function getKaspaBlocks(n = KASPA_BLOCK_COUNT) {
   if (!Number.isInteger(n) || n <= 0) {
     throw new Error("Kaspa block count must be a positive integer");
@@ -41188,7 +41240,7 @@ function bytesToBase64Url(bytes) {
   return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 __name(bytesToBase64Url, "bytesToBase64Url");
-function hexToBytes4(hex2) {
+function hexToBytes5(hex2) {
   const clean = String(hex2 || "").replace(/[^0-9a-fA-F]/g, "");
   if (clean.length === 0) return new Uint8Array(0);
   if (clean.length % 2 !== 0) {
@@ -41200,11 +41252,11 @@ function hexToBytes4(hex2) {
   }
   return bytes;
 }
-__name(hexToBytes4, "hexToBytes");
-function bytesToHex2(bytes) {
+__name(hexToBytes5, "hexToBytes");
+function bytesToHex3(bytes) {
   return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-__name(bytesToHex2, "bytesToHex");
+__name(bytesToHex3, "bytesToHex");
 function u32be(value) {
   const v = Number(value || 0) >>> 0;
   return new Uint8Array([
@@ -41244,26 +41296,26 @@ function buildSignedData(pulse) {
   const version = utf8Bytes(pulse.version || "");
   const cipherSuite = u32be(pulse.cipherSuite);
   const period = u32be(pulse.period);
-  const certificateId = hexToBytes4(pulse.certificateId || "");
+  const certificateId = hexToBytes5(pulse.certificateId || "");
   const chainIndex = u64be(pulse.chainIndex);
   const pulseIndex = u64be(pulse.pulseIndex);
   const timeStamp = utf8Bytes(pulse.timeStamp || pulse.time || "");
-  const localRandomValue = hexToBytes4(pulse.localRandomValue || pulse.seedValue || "");
-  const externalSourceId = hexToBytes4(pulse.external?.sourceId || "");
+  const localRandomValue = hexToBytes5(pulse.localRandomValue || pulse.seedValue || "");
+  const externalSourceId = hexToBytes5(pulse.external?.sourceId || "");
   const externalStatusCode = u32be(pulse.external?.statusCode);
-  const externalValue = hexToBytes4(pulse.external?.value || "");
+  const externalValue = hexToBytes5(pulse.external?.value || "");
   const listValues = Array.isArray(pulse.listValues) ? pulse.listValues : [];
   const listValueChunks = [];
   if (listValues.length > 0) {
     for (const item of listValues) {
-      const valueBytes = hexToBytes4(item?.value || "");
+      const valueBytes = hexToBytes5(item?.value || "");
       listValueChunks.push(u32be(valueBytes.length), valueBytes);
     }
   } else if (pulse.previousOutputValue) {
-    const valueBytes = hexToBytes4(pulse.previousOutputValue);
+    const valueBytes = hexToBytes5(pulse.previousOutputValue);
     listValueChunks.push(u32be(valueBytes.length), valueBytes);
   }
-  const precommitmentValue = hexToBytes4(pulse.precommitmentValue || "");
+  const precommitmentValue = hexToBytes5(pulse.precommitmentValue || "");
   const statusCode = u32be(pulse.statusCode);
   return concatBytes([
     u32be(uri.length),
@@ -41412,8 +41464,6 @@ var NistVerifier = {
         n: bytesToBase64Url(modulusBytes),
         e: bytesToBase64Url(rawE)
       }), "buildJwk");
-      log11.debug("NistVerifier: secureContext =", window.isSecureContext);
-      log11.debug("NistVerifier: crypto.subtle =", !!crypto?.subtle);
       log11.debug("NistVerifier: n length =", NIST_JWK.n?.length);
       log11.debug("NistVerifier: e length =", NIST_JWK.e?.length);
       log11.debug(
@@ -41521,7 +41571,7 @@ var NistVerifier = {
       if (expectedOutput) {
         const digestInput = concatBytes([message, signature]);
         const digest = await crypto.subtle.digest("SHA-512", digestInput);
-        const digestHex = bytesToHex2(new Uint8Array(digest));
+        const digestHex = bytesToHex3(new Uint8Array(digest));
         if (digestHex !== expectedOutput.toLowerCase()) {
           log11.error("NistVerifier: outputValue mismatch", {
             expected: expectedOutput.toLowerCase(),
@@ -41598,6 +41648,16 @@ var _VRFFacade = class _VRFFacade {
    */
   hasEnoughBlocks(n = 6) {
     return hasEnoughBlocks(n);
+  }
+  /**
+   * Wait until at least n Kaspa blocks are in the buffer (e.g. after initVRF).
+   * Use before refillRandomBuffer so VRF entropy has blocks available.
+   * @param {number} [n=1] - Minimum blocks (1 = first block)
+   * @param {number} [timeoutMs=15000] - Max wait in ms
+   * @returns {Promise<void>}
+   */
+  waitForKaspaBlocks(n = 1, timeoutMs = 15e3) {
+    return waitForBlocks(n, timeoutMs);
   }
   /**
    * Generates a high-entropy bitstring by folding QRNG, BTC, and Kaspa data.
@@ -42868,6 +42928,17 @@ var _KaspaPortal = class _KaspaPortal {
     }
   }
   /**
+   * Wait until at least n Kaspa blocks are available for VRF (e.g. before refillRandomBuffer).
+   * @param {number} [n=1] - Minimum blocks (1 = first block)
+   * @param {number} [timeoutMs=15000] - Max wait in ms
+   * @returns {Promise<void>}
+   */
+  async waitForKaspaBlocks(n = 1, timeoutMs = 15e3) {
+    if (this.vrf) {
+      await this.vrf.waitForKaspaBlocks(n, timeoutMs);
+    }
+  }
+  /**
    * Generate a verifiable random proof using blockchain entropy.
    *
    * @param {Object} options - VRF options
@@ -42980,6 +43051,26 @@ var _KaspaPortal = class _KaspaPortal {
       iterations: 3
     });
     return result.finalOutput;
+  }
+  /**
+   * Get n random bytes from VRF pipeline (partial entropy). Use for nonces, group keys, etc.
+   * @param {number} n - Number of bytes (typical: 24 or 32)
+   * @returns {Promise<Uint8Array>}
+   */
+  async getRandomBytes(n) {
+    if (n <= 0 || !Number.isInteger(n)) {
+      throw new Error("getRandomBytes: n must be a positive integer");
+    }
+    let out = new Uint8Array(0);
+    while (out.length < n) {
+      const hex2 = await this.generatePartialRandomness();
+      const bytes = hexToBytes2(hex2);
+      const combined = new Uint8Array(out.length + bytes.length);
+      combined.set(out);
+      combined.set(bytes, out.length);
+      out = combined;
+    }
+    return out.slice(0, n);
   }
 };
 __name(_KaspaPortal, "KaspaPortal");

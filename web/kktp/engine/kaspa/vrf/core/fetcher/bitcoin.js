@@ -6,12 +6,14 @@ import { Block } from "../models/Block.js";
 import { getBtcBlockCache, setBtcBlockCache } from "./cache.js";
 import { logInfo, logError } from "../logs/logger.js";
 
-// --- Constants ---
-// Use Next.js API proxy (no CORS, no third-party rate limits)
-const API_URL =
-  typeof window !== "undefined"
-    ? `${window.location.origin}/api/proxy/btc-blocks`
+// --- API URL ---
+// Use CONFIG.btcProxyBaseUrl when set by app (e.g. same-origin); else direct mempool.space
+function getBtcApiUrl() {
+  const base = CONFIG.btcProxyBaseUrl;
+  return base
+    ? `${base}/api/proxy/btc-blocks`
     : "https://mempool.space/api/v1/blocks";
+}
 
 // State variable for throttling
 let lastBtcApiCall = 0;
@@ -63,8 +65,8 @@ export async function getBitcoinBlocks(n = BTC_BLOCK_COUNT) {
       lastBtcApiCall = Date.now();
       logInfo(`Requesting BTC blocks (attempt ${attempt}/${MAX_RETRIES})...`);
 
-      // 3. Fetch via Next.js API proxy (server-side, no CORS)
-      const response = await fetch(API_URL);
+      // 3. Fetch via proxy (if btcProxyBaseUrl set) or direct mempool.space
+      const response = await fetch(getBtcApiUrl());
 
       if (!response.ok)
         throw new Error(

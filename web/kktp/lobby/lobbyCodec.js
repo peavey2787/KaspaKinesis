@@ -10,6 +10,7 @@
 
 import { xchacha20poly1305 } from "https://esm.sh/v135/@noble/ciphers/chacha";
 import { bytesToHex, hexToBytes } from "../core/conversions.js";
+import { getRandomBytes } from "../core/randomBytes.js";
 
 /**
  * @typedef {Object} EncryptedGroupMessage
@@ -48,8 +49,8 @@ export class LobbyCodec {
       throw new Error("Group key must be 32 bytes");
     }
 
-    // Generate random nonce (24 bytes for XChaCha20)
-    const nonce = crypto.getRandomValues(new Uint8Array(24));
+    // Generate random nonce (24 bytes for XChaCha20) from VRF
+    const nonce = await getRandomBytes(24);
 
     // Construct AAD for domain separation
     // AAD = groupMailboxId || keyVersion

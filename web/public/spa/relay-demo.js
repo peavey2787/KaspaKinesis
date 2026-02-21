@@ -13678,6 +13678,122 @@ var import_react2 = __toESM(require_react());
 // kktp/adapters/kaspaAdapter.js
 init_constants();
 
+// kktp/core/conversions.js
+function hexToBytes2(hex) {
+  if (!hex) return new Uint8Array(0);
+  const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
+  if (clean.length % 2 !== 0) throw new Error("Invalid hex string: odd length");
+  if (!/^[0-9a-fA-F]*$/.test(clean)) throw new Error("Invalid hex string: bad charset");
+  const bytes = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < clean.length; i += 2) {
+    bytes[i / 2] = parseInt(clean.substring(i, i + 2), 16);
+  }
+  return bytes;
+}
+__name(hexToBytes2, "hexToBytes");
+function bytesToHex(bytes) {
+  if (!bytes) return "";
+  return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+__name(bytesToHex, "bytesToHex");
+function normalizeHex(hex) {
+  if (!hex) return "";
+  const raw = typeof hex === "string" ? hex : String(hex);
+  const clean = raw.startsWith("0x") ? raw.slice(2) : raw;
+  if (!/^[0-9a-fA-F]*$/.test(clean)) {
+    throw new Error("Invalid hex string");
+  }
+  return clean.toLowerCase();
+}
+__name(normalizeHex, "normalizeHex");
+function hexToUtf8(hex) {
+  if (typeof hex !== "string" || hex.length === 0) return "";
+  const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
+  if (clean.length % 2 !== 0) throw new Error("Invalid hex string length");
+  const bytes = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < clean.length; i += 2) {
+    bytes[i / 2] = parseInt(clean.substring(i, i + 2), 16);
+  }
+  return new TextDecoder().decode(bytes);
+}
+__name(hexToUtf8, "hexToUtf8");
+function hexToString(hex) {
+  return hexToUtf8(hex);
+}
+__name(hexToString, "hexToString");
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+__name(base64ToBytes, "base64ToBytes");
+function normalizeKey(k) {
+  if (k instanceof Uint8Array) {
+    if (k.length === 32) return k;
+    const asText = new TextDecoder().decode(k);
+    if (/^[A-Za-z0-9+/=]+$/.test(asText)) {
+      const b = base64ToBytes(asText);
+      if (b.length === 32) return b;
+    }
+    return k;
+  }
+  if (typeof k === "string") {
+    const cleaned = k.startsWith("0x") ? k.slice(2) : k;
+    return /^[0-9a-fA-F]+$/i.test(cleaned) ? hexToBytes2(cleaned) : base64ToBytes(k);
+  }
+  return k;
+}
+__name(normalizeKey, "normalizeKey");
+function truncate(str, len = 16) {
+  if (!str) return "";
+  return str.slice(0, len);
+}
+__name(truncate, "truncate");
+function truncateHex(hex, maxChars) {
+  if (!hex || hex.length <= maxChars) return hex || "";
+  const head = hex.slice(0, maxChars / 2);
+  const tail = hex.slice(-maxChars / 2);
+  return `${head}...${tail}`;
+}
+__name(truncateHex, "truncateHex");
+function groupHex(hex, groupBytes) {
+  if (!hex) return "";
+  const clean = hex.replace(/[^a-fA-F0-9]/g, "");
+  const charsPerGroup = Math.max(2, groupBytes * 2);
+  const chunks = [];
+  for (let i = 0; i < clean.length; i += charsPerGroup) {
+    chunks.push(clean.slice(i, i + charsPerGroup));
+  }
+  return chunks.join("\n");
+}
+__name(groupHex, "groupHex");
+function padOrTruncate(bytes, targetLength) {
+  if (bytes.length === targetLength) return bytes;
+  const result = new Uint8Array(targetLength);
+  result.set(bytes.subarray(0, Math.min(bytes.length, targetLength)));
+  return result;
+}
+__name(padOrTruncate, "padOrTruncate");
+function safeHexToBytes(hex, size) {
+  if (!hex || typeof hex !== "string") return new Uint8Array(size);
+  try {
+    return padOrTruncate(hexToBytes2(hex), size);
+  } catch {
+    return new Uint8Array(size);
+  }
+}
+__name(safeHexToBytes, "safeHexToBytes");
+function normalizeHexInput(value) {
+  if (!value) return "";
+  if (value instanceof Uint8Array) return bytesToHex(value);
+  if (typeof value === "string") {
+    return value.toLowerCase().replace(/^0x/, "");
+  }
+  return "";
+}
+__name(normalizeHexInput, "normalizeHexInput");
+
 // kktp/engine/kaspa/kas-wasm/kaspa.js
 var wasm;
 var heap = new Array(128).fill(void 0);
@@ -23096,19 +23212,19 @@ function stringToHex(str) {
   return Array.from(new TextEncoder().encode(str)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 __name(stringToHex, "stringToHex");
-function hexToString(hex) {
+function hexToString2(hex) {
   if (hex.startsWith("0x")) hex = hex.slice(2);
   const bytes = new Uint8Array(
     hex.match(/.{1,2}/g).map((byte) => parseInt(byte, 16))
   );
   return new TextDecoder().decode(bytes);
 }
-__name(hexToString, "hexToString");
-function bytesToHex(bytes) {
+__name(hexToString2, "hexToString");
+function bytesToHex2(bytes) {
   return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-__name(bytesToHex, "bytesToHex");
-function hexToBytes2(hex) {
+__name(bytesToHex2, "bytesToHex");
+function hexToBytes3(hex) {
   if (hex.startsWith("0x")) hex = hex.slice(2);
   if (hex.length !== 64 && hex.length !== 66) {
     throw new Error(
@@ -23121,8 +23237,8 @@ function hexToBytes2(hex) {
   }
   return arr;
 }
-__name(hexToBytes2, "hexToBytes");
-function hexToUtf8(hex) {
+__name(hexToBytes3, "hexToBytes");
+function hexToUtf82(hex) {
   if (typeof hex !== "string" || hex.length === 0) return "";
   if (hex.length % 2 !== 0) throw new Error("Invalid hex string length");
   const bytes = new Uint8Array(hex.length / 2);
@@ -23131,7 +23247,7 @@ function hexToUtf8(hex) {
   }
   return new TextDecoder().decode(bytes);
 }
-__name(hexToUtf8, "hexToUtf8");
+__name(hexToUtf82, "hexToUtf8");
 function dehydrateTx({ tx, block, decodedPayload }) {
   if (!tx) {
     return null;
@@ -23170,14 +23286,14 @@ function dehydrateBlock(block) {
 }
 __name(dehydrateBlock, "dehydrateBlock");
 function getPublicKeyBytes(prvKeyHex) {
-  const prvKeyBytes = hexToBytes2(prvKeyHex);
+  const prvKeyBytes = hexToBytes3(prvKeyHex);
   const pubKeyBytes = secp.getPublicKey(prvKeyBytes, true);
   return pubKeyBytes;
 }
 __name(getPublicKeyBytes, "getPublicKeyBytes");
 function getPublicKeyHex(prvKeyHex) {
   const pubKeyBytes = getPublicKeyBytes(prvKeyHex);
-  return bytesToHex(pubKeyBytes);
+  return bytesToHex2(pubKeyBytes);
 }
 __name(getPublicKeyHex, "getPublicKeyHex");
 async function deriveChildKeyPair({
@@ -26048,7 +26164,7 @@ async function walkDagRange({
           let decodedPayload = void 0;
           if (tx.payload) {
             try {
-              decodedPayload = hexToString(tx.payload);
+              decodedPayload = hexToString2(tx.payload);
             } catch (e) {
               decodedPayload = void 0;
             }
@@ -27444,7 +27560,7 @@ var _KaspaBlockScanner = class _KaspaBlockScanner {
     let decodedPayload = null;
     if (payloadMatch) {
       try {
-        decodedPayload = hexToString(payloadHex);
+        decodedPayload = hexToString2(payloadHex);
       } catch (e) {
       }
     }
@@ -27826,6 +27942,7 @@ __name(_IntelligenceFacade, "IntelligenceFacade");
 var IntelligenceFacade = _IntelligenceFacade;
 
 // kktp/engine/kaspa/crypto/dh_encryption.js
+import { sha256 } from "https://esm.sh/@noble/hashes@1.3.0/sha256";
 import * as secp2 from "https://esm.sh/@noble/secp256k1";
 var _DHSession = class _DHSession {
   constructor() {
@@ -27851,8 +27968,8 @@ var _DHSession = class _DHSession {
     } else {
       this.myPublicKeyHex = getPublicKeyHex(privateKeyHex);
     }
-    this.myPrivateKeyBytes = hexToBytes2(privateKeyHex);
-    this.myPublicKeyBytes = hexToBytes2(this.myPublicKeyHex);
+    this.myPrivateKeyBytes = hexToBytes3(privateKeyHex);
+    this.myPublicKeyBytes = hexToBytes3(this.myPublicKeyHex);
     return {
       type: "DH_INIT",
       publicKey: this.myPublicKeyHex,
@@ -27864,16 +27981,13 @@ var _DHSession = class _DHSession {
    */
   async respondToHandshake(peerPublicKeyHex) {
     this.peerPublicKeyHex = peerPublicKeyHex;
-    this.peerPublicKeyBytes = hexToBytes2(peerPublicKeyHex);
+    this.peerPublicKeyBytes = hexToBytes3(peerPublicKeyHex);
     this.sharedSecretBytes = secp2.getSharedSecret(
       this.myPrivateKeyBytes,
       this.peerPublicKeyBytes,
       true
     );
-    const digest = await window.crypto.subtle.digest(
-      "SHA-256",
-      this.sharedSecretBytes
-    );
+    const digest = sha256(this.sharedSecretBytes);
     const sessionKey = new Uint8Array(digest);
     this.sessionKey = sessionKey;
     return {
@@ -27887,7 +28001,7 @@ var _DHSession = class _DHSession {
    */
   deriveSharedSecret(peerPublicKeyHex) {
     this.peerPublicKeyHex = peerPublicKeyHex;
-    this.peerPublicKeyBytes = hexToBytes2(peerPublicKeyHex);
+    this.peerPublicKeyBytes = hexToBytes3(peerPublicKeyHex);
     this.sharedSecretBytes = secp2.getSharedSecret(
       this.myPrivateKeyBytes,
       this.peerPublicKeyBytes,
@@ -27903,7 +28017,7 @@ var _DHSession = class _DHSession {
    */
   encryptMessage(plaintext) {
     if (!this.sessionKey) throw new Error("Session not established");
-    const sessionKeyHex = bytesToHex(this.sessionKey);
+    const sessionKeyHex = bytesToHex2(this.sessionKey);
     return encryptXChaCha20Poly1305(plaintext, sessionKeyHex);
   }
   /**
@@ -27911,7 +28025,7 @@ var _DHSession = class _DHSession {
    */
   decryptMessage(cipherText) {
     if (!this.sessionKey) throw new Error("Session not established");
-    const sessionKeyHex = bytesToHex(this.sessionKey);
+    const sessionKeyHex = bytesToHex2(this.sessionKey);
     return decryptXChaCha20Poly1305(cipherText, sessionKeyHex);
   }
 };
@@ -27995,6 +28109,9 @@ var _FoldingExtractionError = class _FoldingExtractionError extends Error {
 __name(_FoldingExtractionError, "FoldingExtractionError");
 var FoldingExtractionError = _FoldingExtractionError;
 
+// kktp/engine/kaspa/vrf/core/crypto.js
+import { sha256 as sha2562 } from "https://esm.sh/@noble/hashes@1.3.0/sha256";
+
 // kktp/engine/kaspa/vrf/core/logs/logger.js
 var currentProvider = console;
 var noopLogger = {
@@ -28043,7 +28160,7 @@ async function sha256Hash(input) {
   let data;
   if (typeof input === "string") {
     if (/^[0-9a-fA-F]+$/.test(input) && input.length % 2 === 0) {
-      data = hexToBytes3(input);
+      data = hexToBytes4(input);
     } else {
       data = new TextEncoder().encode(input);
     }
@@ -28052,22 +28169,11 @@ async function sha256Hash(input) {
   } else {
     throw new Error("sha256Hash: input must be string or Uint8Array");
   }
-  if (typeof window !== "undefined" && window.crypto && window.crypto.subtle && window.crypto.subtle.digest) {
-    try {
-      const hashBuffer = await window.crypto.subtle.digest("SHA-256", data);
-      const hashArray = Array.from(new Uint8Array(hashBuffer));
-      return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
-    } catch (e) {
-      logError({ msg: "sha256Hash (browser) failed", error: e });
-      throw e;
-    }
-  }
-  throw new Error(
-    "sha256Hash: No supported crypto backend found (browser only)"
-  );
+  const out = sha2562(data);
+  return bytesToHex3(out);
 }
 __name(sha256Hash, "sha256Hash");
-function hexToBytes3(hex) {
+function hexToBytes4(hex) {
   if (typeof hex !== "string" || hex.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hex)) {
     logError({ msg: "hexToBytes: Invalid hex input", hex });
     throw new Error("hexToBytes: Input must be even-length hex string");
@@ -28087,7 +28193,7 @@ function hexToBytes3(hex) {
   }
   return new Uint8Array(bytes);
 }
-__name(hexToBytes3, "hexToBytes");
+__name(hexToBytes4, "hexToBytes");
 function bytesToPositions(bytes, count) {
   const positions = [];
   for (let i = 0; i < count && i < bytes.length; i++) {
@@ -28116,7 +28222,7 @@ function getBitFromHash(hexHash, pos) {
     logError({ msg: "getBitFromHash: Invalid pos", pos });
     throw new Error("getBitFromHash: pos must be 0-255");
   }
-  const bytes = hexToBytes3(hexHash);
+  const bytes = hexToBytes4(hexHash);
   const bitIndex = pos % (bytes.length * 8);
   const byteIndex = Math.floor(bitIndex / 8);
   const bitOffset = 7 - bitIndex % 8;
@@ -28124,6 +28230,10 @@ function getBitFromHash(hexHash, pos) {
   return (byte >> bitOffset & 1).toString();
 }
 __name(getBitFromHash, "getBitFromHash");
+function bytesToHex3(bytes) {
+  return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+__name(bytesToHex3, "bytesToHex");
 
 // kktp/engine/kaspa/vrf/core/extractor.js
 async function extractBits(blocks, positions, logAnomaly, opts = {}) {
@@ -28218,7 +28328,7 @@ async function sha256FoldingRule(previousOutput, numPositions) {
   try {
     while (hashBytes.length < bytesNeeded) {
       const hash = await sha256Hash(hashInput);
-      const chunk = Array.from(hexToBytes3(hash));
+      const chunk = Array.from(hexToBytes4(hash));
       if (!hashLength) hashLength = chunk.length * 8;
       for (let b of chunk) hashBytes.push(b);
       hashInput = hash;
@@ -28268,7 +28378,7 @@ async function getInitialPositions(numPositions, seed = "beacon") {
   let hash, bytes;
   try {
     hash = await sha256Hash(seed);
-    bytes = Array.from(hexToBytes3(hash));
+    bytes = Array.from(hexToBytes4(hash));
   } catch (e) {
     try {
       logError({
@@ -28348,7 +28458,7 @@ async function whitenEntropy(bitstring) {
     throw new Error("bitstring must be a binary string");
   }
   const hash = await sha256Hash(bitstring);
-  const bytes = hexToBytes3(hash);
+  const bytes = hexToBytes4(hash);
   const whitened = Array.from(bytes).map((b) => b.toString(2).padStart(8, "0")).join("");
   try {
     logInfo({ msg: "Final whitening complete", originalLength: bitstring.length });
@@ -28513,16 +28623,16 @@ __name(fold, "fold");
 // kktp/engine/kaspa/vrf/core/models/Block.js
 var _Block = class _Block {
   constructor(data) {
-    this.hash = data.hash;
-    this.source = data.source || "kaspa";
-    this.pulseIndex = data.pulseIndex || 0;
-    this.timestamp = data.timestamp || data.time || data.timeStamp || 0;
-    this.blueScore = data.blueScore || 0;
-    this.daaScore = data.daaScore || 0;
-    this.parents = data.parents || [];
-    this.signature = data.signatureValue || data.signature || "";
-    this.seedValue = data.seedValue || data.hash;
-    this.confirms = data.confirms || 0;
+    this.hash = data?.hash;
+    this.source = data?.source || "kaspa";
+    this.pulseIndex = data?.pulseIndex || 0;
+    this.timestamp = data?.timestamp || data?.time || data?.timeStamp || 0;
+    this.blueScore = data?.blueScore || 0;
+    this.daaScore = data?.daaScore || 0;
+    this.parents = data?.parents || [];
+    this.signature = data?.signatureValue || data?.signature || "";
+    this.seedValue = data?.seedValue || data?.hash;
+    this.confirms = data?.confirms || 0;
     this.isFinal = this.source === "nist" || this.confirms >= 20 || !!this.blueScore;
   }
   /**
@@ -28581,8 +28691,10 @@ var CONFIG = {
   // API call throttling (ms)
   BTC_API_THROTTLE: 2e3,
   // 2 seconds between calls
-  QRNG_API_THROTTLE: 6e4
+  QRNG_API_THROTTLE: 6e4,
   // 1 minute between calls
+  // BTC proxy base URL (e.g. same-origin). Set by app at init; do not read location in library.
+  btcProxyBaseUrl: null
 };
 
 // kktp/engine/kaspa/vrf/core/constants.js
@@ -28652,7 +28764,11 @@ function setQrngCache(provider, length, result) {
 __name(setQrngCache, "setQrngCache");
 
 // kktp/engine/kaspa/vrf/core/fetcher/bitcoin.js
-var API_URL = typeof window !== "undefined" ? `${window.location.origin}/api/proxy/btc-blocks` : "https://mempool.space/api/v1/blocks";
+function getBtcApiUrl() {
+  const base = CONFIG.btcProxyBaseUrl;
+  return base ? `${base}/api/proxy/btc-blocks` : "https://mempool.space/api/v1/blocks";
+}
+__name(getBtcApiUrl, "getBtcApiUrl");
 var lastBtcApiCall = 0;
 async function getBitcoinBlocks(n = BTC_BLOCK_COUNT) {
   if (!Number.isInteger(n) || n <= 0)
@@ -28681,7 +28797,7 @@ async function getBitcoinBlocks(n = BTC_BLOCK_COUNT) {
     try {
       lastBtcApiCall = Date.now();
       logInfo(`Requesting BTC blocks (attempt ${attempt}/${MAX_RETRIES})...`);
-      const response = await fetch(API_URL);
+      const response = await fetch(getBtcApiUrl());
       if (!response.ok)
         throw new Error(
           `API Error: ${response.status} ${response.statusText}`
@@ -28732,6 +28848,7 @@ var BUFFER_SIZE = 20;
 var _blockBuffer = [];
 var _subscribed = false;
 var _unsubscribe = null;
+var _waitForResolvers = [];
 async function subscribeToBlocks() {
   if (_subscribed) {
     logInfo("Already subscribed to Kaspa blocks");
@@ -28768,6 +28885,15 @@ function _addBlockToBuffer(cleanBlock) {
     _blockBuffer.pop();
   }
   _updateConfirmations();
+  const required = _blockBuffer.length;
+  if (_waitForResolvers.length > 0) {
+    const satisfied = _waitForResolvers.filter((w) => w.required <= required);
+    _waitForResolvers = _waitForResolvers.filter((w) => w.required > required);
+    for (const w of satisfied) {
+      if (w.timeoutId) clearTimeout(w.timeoutId);
+      w.resolve();
+    }
+  }
 }
 __name(_addBlockToBuffer, "_addBlockToBuffer");
 function _updateConfirmations() {
@@ -28780,6 +28906,34 @@ function hasEnoughBlocks(n) {
   return _blockBuffer.length >= n;
 }
 __name(hasEnoughBlocks, "hasEnoughBlocks");
+function waitForBlocks(n = 1, timeoutMs = 15e3) {
+  if (n <= 0 || !Number.isInteger(n)) {
+    return Promise.reject(new Error("waitForBlocks: n must be a positive integer"));
+  }
+  if (_blockBuffer.length >= n) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const timeoutId = setTimeout(() => {
+      const idx = _waitForResolvers.findIndex((w) => w.reject === reject);
+      if (idx !== -1) {
+        _waitForResolvers.splice(idx, 1);
+      }
+      reject(
+        new Error(
+          `waitForBlocks: timed out after ${timeoutMs}ms (have ${_blockBuffer.length}, need ${n} Kaspa blocks)`
+        )
+      );
+    }, timeoutMs);
+    _waitForResolvers.push({
+      resolve,
+      reject,
+      required: n,
+      timeoutId
+    });
+  });
+}
+__name(waitForBlocks, "waitForBlocks");
 async function getKaspaBlocks(n = KASPA_BLOCK_COUNT) {
   if (!Number.isInteger(n) || n <= 0) {
     throw new Error("Kaspa block count must be a positive integer");
@@ -30678,7 +30832,7 @@ function bytesToBase64Url(bytes) {
   return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 __name(bytesToBase64Url, "bytesToBase64Url");
-function hexToBytes4(hex) {
+function hexToBytes5(hex) {
   const clean = String(hex || "").replace(/[^0-9a-fA-F]/g, "");
   if (clean.length === 0) return new Uint8Array(0);
   if (clean.length % 2 !== 0) {
@@ -30690,11 +30844,11 @@ function hexToBytes4(hex) {
   }
   return bytes;
 }
-__name(hexToBytes4, "hexToBytes");
-function bytesToHex2(bytes) {
+__name(hexToBytes5, "hexToBytes");
+function bytesToHex4(bytes) {
   return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-__name(bytesToHex2, "bytesToHex");
+__name(bytesToHex4, "bytesToHex");
 function u32be(value) {
   const v = Number(value || 0) >>> 0;
   return new Uint8Array([
@@ -30734,26 +30888,26 @@ function buildSignedData(pulse) {
   const version = utf8Bytes(pulse.version || "");
   const cipherSuite = u32be(pulse.cipherSuite);
   const period = u32be(pulse.period);
-  const certificateId = hexToBytes4(pulse.certificateId || "");
+  const certificateId = hexToBytes5(pulse.certificateId || "");
   const chainIndex = u64be(pulse.chainIndex);
   const pulseIndex = u64be(pulse.pulseIndex);
   const timeStamp = utf8Bytes(pulse.timeStamp || pulse.time || "");
-  const localRandomValue = hexToBytes4(pulse.localRandomValue || pulse.seedValue || "");
-  const externalSourceId = hexToBytes4(pulse.external?.sourceId || "");
+  const localRandomValue = hexToBytes5(pulse.localRandomValue || pulse.seedValue || "");
+  const externalSourceId = hexToBytes5(pulse.external?.sourceId || "");
   const externalStatusCode = u32be(pulse.external?.statusCode);
-  const externalValue = hexToBytes4(pulse.external?.value || "");
+  const externalValue = hexToBytes5(pulse.external?.value || "");
   const listValues = Array.isArray(pulse.listValues) ? pulse.listValues : [];
   const listValueChunks = [];
   if (listValues.length > 0) {
     for (const item of listValues) {
-      const valueBytes = hexToBytes4(item?.value || "");
+      const valueBytes = hexToBytes5(item?.value || "");
       listValueChunks.push(u32be(valueBytes.length), valueBytes);
     }
   } else if (pulse.previousOutputValue) {
-    const valueBytes = hexToBytes4(pulse.previousOutputValue);
+    const valueBytes = hexToBytes5(pulse.previousOutputValue);
     listValueChunks.push(u32be(valueBytes.length), valueBytes);
   }
-  const precommitmentValue = hexToBytes4(pulse.precommitmentValue || "");
+  const precommitmentValue = hexToBytes5(pulse.precommitmentValue || "");
   const statusCode = u32be(pulse.statusCode);
   return concatBytes([
     u32be(uri.length),
@@ -30902,8 +31056,6 @@ var NistVerifier = {
         n: bytesToBase64Url(modulusBytes),
         e: bytesToBase64Url(rawE)
       }), "buildJwk");
-      log11.debug("NistVerifier: secureContext =", window.isSecureContext);
-      log11.debug("NistVerifier: crypto.subtle =", !!crypto?.subtle);
       log11.debug("NistVerifier: n length =", NIST_JWK.n?.length);
       log11.debug("NistVerifier: e length =", NIST_JWK.e?.length);
       log11.debug(
@@ -31011,7 +31163,7 @@ var NistVerifier = {
       if (expectedOutput) {
         const digestInput = concatBytes([message, signature]);
         const digest = await crypto.subtle.digest("SHA-512", digestInput);
-        const digestHex = bytesToHex2(new Uint8Array(digest));
+        const digestHex = bytesToHex4(new Uint8Array(digest));
         if (digestHex !== expectedOutput.toLowerCase()) {
           log11.error("NistVerifier: outputValue mismatch", {
             expected: expectedOutput.toLowerCase(),
@@ -31088,6 +31240,16 @@ var _VRFFacade = class _VRFFacade {
    */
   hasEnoughBlocks(n = 6) {
     return hasEnoughBlocks(n);
+  }
+  /**
+   * Wait until at least n Kaspa blocks are in the buffer (e.g. after initVRF).
+   * Use before refillRandomBuffer so VRF entropy has blocks available.
+   * @param {number} [n=1] - Minimum blocks (1 = first block)
+   * @param {number} [timeoutMs=15000] - Max wait in ms
+   * @returns {Promise<void>}
+   */
+  waitForKaspaBlocks(n = 1, timeoutMs = 15e3) {
+    return waitForBlocks(n, timeoutMs);
   }
   /**
    * Generates a high-entropy bitstring by folding QRNG, BTC, and Kaspa data.
@@ -31192,7 +31354,7 @@ var _VRFFacade = class _VRFFacade {
       proof = optionalProof;
     }
     if (typeof proof === "string") {
-      const json = hexToUtf8(proof);
+      const json = hexToUtf82(proof);
       proof = JSON.parse(json);
     }
     if (!proof) {
@@ -32358,6 +32520,17 @@ var _KaspaPortal = class _KaspaPortal {
     }
   }
   /**
+   * Wait until at least n Kaspa blocks are available for VRF (e.g. before refillRandomBuffer).
+   * @param {number} [n=1] - Minimum blocks (1 = first block)
+   * @param {number} [timeoutMs=15000] - Max wait in ms
+   * @returns {Promise<void>}
+   */
+  async waitForKaspaBlocks(n = 1, timeoutMs = 15e3) {
+    if (this.vrf) {
+      await this.vrf.waitForKaspaBlocks(n, timeoutMs);
+    }
+  }
+  /**
    * Generate a verifiable random proof using blockchain entropy.
    *
    * @param {Object} options - VRF options
@@ -32470,6 +32643,26 @@ var _KaspaPortal = class _KaspaPortal {
       iterations: 3
     });
     return result.finalOutput;
+  }
+  /**
+   * Get n random bytes from VRF pipeline (partial entropy). Use for nonces, group keys, etc.
+   * @param {number} n - Number of bytes (typical: 24 or 32)
+   * @returns {Promise<Uint8Array>}
+   */
+  async getRandomBytes(n) {
+    if (n <= 0 || !Number.isInteger(n)) {
+      throw new Error("getRandomBytes: n must be a positive integer");
+    }
+    let out = new Uint8Array(0);
+    while (out.length < n) {
+      const hex = await this.generatePartialRandomness();
+      const bytes = hexToBytes2(hex);
+      const combined = new Uint8Array(out.length + bytes.length);
+      combined.set(out);
+      combined.set(bytes, out.length);
+      out = combined;
+    }
+    return out.slice(0, n);
   }
 };
 __name(_KaspaPortal, "KaspaPortal");
@@ -32645,6 +32838,17 @@ var _KaspaAdapter = class _KaspaAdapter {
     }
   }
   /**
+   * Wait until at least n Kaspa blocks are in the VRF buffer (call after initVRF, before refillRandomBuffer).
+   * @param {number} [n=1] - Minimum blocks (1 = first block)
+   * @param {number} [timeoutMs=15000] - Max wait in ms
+   * @returns {Promise<void>}
+   */
+  async waitForKaspaBlocks(n = 1, timeoutMs = 15e3) {
+    if (typeof this._portal.waitForKaspaBlocks === "function") {
+      await this._portal.waitForKaspaBlocks(n, timeoutMs);
+    }
+  }
+  /**
    * Generate high-quality randomness from QRNG, Bitcoin, and Kaspa.
    * @returns {Promise<string>} 64-character hex string
    */
@@ -32658,6 +32862,14 @@ var _KaspaAdapter = class _KaspaAdapter {
    */
   async generatePartialRandomness() {
     return await this._portal.generatePartialRandomness();
+  }
+  /**
+   * Get n random bytes from VRF pipeline. For nonces, group keys, etc.
+   * @param {number} n - Number of bytes (e.g. 24 or 32)
+   * @returns {Promise<Uint8Array>}
+   */
+  async getRandomBytes(n) {
+    return await this._portal.getRandomBytes(n);
   }
   /**
    * Generate a verifiable random proof using blockchain entropy.
@@ -33047,122 +33259,6 @@ var _EventEmitter = class _EventEmitter {
 };
 __name(_EventEmitter, "EventEmitter");
 var EventEmitter = _EventEmitter;
-
-// kktp/core/conversions.js
-function hexToBytes5(hex) {
-  if (!hex) return new Uint8Array(0);
-  const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
-  if (clean.length % 2 !== 0) throw new Error("Invalid hex string: odd length");
-  if (!/^[0-9a-fA-F]*$/.test(clean)) throw new Error("Invalid hex string: bad charset");
-  const bytes = new Uint8Array(clean.length / 2);
-  for (let i = 0; i < clean.length; i += 2) {
-    bytes[i / 2] = parseInt(clean.substring(i, i + 2), 16);
-  }
-  return bytes;
-}
-__name(hexToBytes5, "hexToBytes");
-function bytesToHex3(bytes) {
-  if (!bytes) return "";
-  return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-__name(bytesToHex3, "bytesToHex");
-function normalizeHex(hex) {
-  if (!hex) return "";
-  const raw = typeof hex === "string" ? hex : String(hex);
-  const clean = raw.startsWith("0x") ? raw.slice(2) : raw;
-  if (!/^[0-9a-fA-F]*$/.test(clean)) {
-    throw new Error("Invalid hex string");
-  }
-  return clean.toLowerCase();
-}
-__name(normalizeHex, "normalizeHex");
-function hexToUtf82(hex) {
-  if (typeof hex !== "string" || hex.length === 0) return "";
-  const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
-  if (clean.length % 2 !== 0) throw new Error("Invalid hex string length");
-  const bytes = new Uint8Array(clean.length / 2);
-  for (let i = 0; i < clean.length; i += 2) {
-    bytes[i / 2] = parseInt(clean.substring(i, i + 2), 16);
-  }
-  return new TextDecoder().decode(bytes);
-}
-__name(hexToUtf82, "hexToUtf8");
-function hexToString2(hex) {
-  return hexToUtf82(hex);
-}
-__name(hexToString2, "hexToString");
-function base64ToBytes(b64) {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
-}
-__name(base64ToBytes, "base64ToBytes");
-function normalizeKey(k) {
-  if (k instanceof Uint8Array) {
-    if (k.length === 32) return k;
-    const asText = new TextDecoder().decode(k);
-    if (/^[A-Za-z0-9+/=]+$/.test(asText)) {
-      const b = base64ToBytes(asText);
-      if (b.length === 32) return b;
-    }
-    return k;
-  }
-  if (typeof k === "string") {
-    const cleaned = k.startsWith("0x") ? k.slice(2) : k;
-    return /^[0-9a-fA-F]+$/i.test(cleaned) ? hexToBytes5(cleaned) : base64ToBytes(k);
-  }
-  return k;
-}
-__name(normalizeKey, "normalizeKey");
-function truncate(str, len = 16) {
-  if (!str) return "";
-  return str.slice(0, len);
-}
-__name(truncate, "truncate");
-function truncateHex(hex, maxChars) {
-  if (!hex || hex.length <= maxChars) return hex || "";
-  const head = hex.slice(0, maxChars / 2);
-  const tail = hex.slice(-maxChars / 2);
-  return `${head}...${tail}`;
-}
-__name(truncateHex, "truncateHex");
-function groupHex(hex, groupBytes) {
-  if (!hex) return "";
-  const clean = hex.replace(/[^a-fA-F0-9]/g, "");
-  const charsPerGroup = Math.max(2, groupBytes * 2);
-  const chunks = [];
-  for (let i = 0; i < clean.length; i += charsPerGroup) {
-    chunks.push(clean.slice(i, i + charsPerGroup));
-  }
-  return chunks.join("\n");
-}
-__name(groupHex, "groupHex");
-function padOrTruncate(bytes, targetLength) {
-  if (bytes.length === targetLength) return bytes;
-  const result = new Uint8Array(targetLength);
-  result.set(bytes.subarray(0, Math.min(bytes.length, targetLength)));
-  return result;
-}
-__name(padOrTruncate, "padOrTruncate");
-function safeHexToBytes(hex, size) {
-  if (!hex || typeof hex !== "string") return new Uint8Array(size);
-  try {
-    return padOrTruncate(hexToBytes5(hex), size);
-  } catch {
-    return new Uint8Array(size);
-  }
-}
-__name(safeHexToBytes, "safeHexToBytes");
-function normalizeHexInput(value) {
-  if (!value) return "";
-  if (value instanceof Uint8Array) return bytesToHex3(value);
-  if (typeof value === "string") {
-    return value.toLowerCase().replace(/^0x/, "");
-  }
-  return "";
-}
-__name(normalizeHexInput, "normalizeHexInput");
 
 // kktp/blockchain/moveProcessor.js
 init_constants();
@@ -33951,13 +34047,13 @@ var _EntropyProvider = class _EntropyProvider {
         if (typeof hash === "string") {
           this._currentBlockHashHex = hash;
           try {
-            this._currentBlockHash = hexToBytes5(hash);
+            this._currentBlockHash = hexToBytes2(hash);
           } catch (e) {
             log17.warn("Failed to parse block hash", e);
           }
         } else if (hash instanceof Uint8Array) {
           this._currentBlockHash = hash;
-          this._currentBlockHashHex = bytesToHex3(hash);
+          this._currentBlockHashHex = bytesToHex(hash);
         }
       }
     });
@@ -33992,7 +34088,7 @@ var _EntropyProvider = class _EntropyProvider {
         bytes = session.startBlockHash;
       }
       if (bytes?.length === 32) {
-        const hex = bytesToHex3(bytes);
+        const hex = bytesToHex(bytes);
         this._currentBlockHash = bytes;
         this._currentBlockHashHex = hex;
         return { hash: bytes, hex, source: "session" };
@@ -34030,7 +34126,7 @@ function fallbackHash(data) {
   return out;
 }
 __name(fallbackHash, "fallbackHash");
-async function sha256(data) {
+async function sha2563(data) {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data || []);
   if (globalThis.crypto?.subtle) {
     const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
@@ -34038,7 +34134,7 @@ async function sha256(data) {
   }
   return fallbackHash(bytes);
 }
-__name(sha256, "sha256");
+__name(sha2563, "sha256");
 async function hmacSha256(key, data) {
   const keyBytes = key instanceof Uint8Array ? key : new Uint8Array(key || []);
   const dataBytes = data instanceof Uint8Array ? data : new Uint8Array(data || []);
@@ -34180,7 +34276,7 @@ var _VrfManager = class _VrfManager {
     try {
       if (this._currentVrfState === null) {
         const seedString = `${this._playerId}:${this._gameId}:${timestamp}`;
-        this._currentVrfState = await sha256(new TextEncoder().encode(seedString));
+        this._currentVrfState = await sha2563(new TextEncoder().encode(seedString));
         log18.info("VRF chain initialized (lazy seed)", {
           gameId: this._gameId?.substring(0, 12),
           playerId: this._playerId?.substring(0, 12),
@@ -34189,11 +34285,11 @@ var _VrfManager = class _VrfManager {
       }
       let isGenesisReinforced = this._genesisReinforced;
       if (this._genesisTxId && !this._genesisReinforced) {
-        const txIdBytes = hexToBytes5(this._genesisTxId);
+        const txIdBytes = hexToBytes2(this._genesisTxId);
         const combined = new Uint8Array(VRF_STATE_SIZE + txIdBytes.length);
         combined.set(this._currentVrfState);
         combined.set(txIdBytes, VRF_STATE_SIZE);
-        this._currentVrfState = await sha256(combined);
+        this._currentVrfState = await sha2563(combined);
         this._genesisReinforced = true;
         isGenesisReinforced = true;
         log18.info("Genesis TX folded into VRF state", {
@@ -34202,18 +34298,18 @@ var _VrfManager = class _VrfManager {
       }
       const blockInfo = this._entropyProvider.getCurrentBlockHash();
       const kaspaBytes = blockInfo.hash instanceof Uint8Array && blockInfo.hash.length === 32 ? blockInfo.hash : new Uint8Array(32);
-      const kaspaHex = blockInfo.hex || bytesToHex3(kaspaBytes);
+      const kaspaHex = blockInfo.hex || bytesToHex(kaspaBytes);
       let nistOutputHashHex = "";
       if (this._lastNistPulse?.outputHash) {
-        nistOutputHashHex = typeof this._lastNistPulse.outputHash === "string" ? this._lastNistPulse.outputHash : bytesToHex3(this._lastNistPulse.outputHash);
+        nistOutputHashHex = typeof this._lastNistPulse.outputHash === "string" ? this._lastNistPulse.outputHash : bytesToHex(this._lastNistPulse.outputHash);
       }
-      const nistBytes = nistOutputHashHex ? await sha256(hexToBytes5(nistOutputHashHex)) : new Uint8Array(32);
+      const nistBytes = nistOutputHashHex ? await sha2563(hexToBytes2(nistOutputHashHex)) : new Uint8Array(32);
       let btcHashHex = "";
       if (this._lastBtcHashes && this._lastBtcHashes.length > 0) {
         const first = this._lastBtcHashes[0];
-        btcHashHex = first instanceof Uint8Array ? bytesToHex3(first) : String(first || "");
+        btcHashHex = first instanceof Uint8Array ? bytesToHex(first) : String(first || "");
       }
-      const btcBytes = btcHashHex ? padOrTruncate(hexToBytes5(btcHashHex), BTC_SIZE) : new Uint8Array(32);
+      const btcBytes = btcHashHex ? padOrTruncate(hexToBytes2(btcHashHex), BTC_SIZE) : new Uint8Array(32);
       const actionCode = (ACTION_TO_CODE[action] ?? 0) & 255;
       const isMove = actionCode === MOVE_ACTION_CODE;
       const bufferSize = isMove ? DATA_BUFFER_SIZE_EXTENDED : DATA_BUFFER_SIZE_STANDARD;
@@ -34247,12 +34343,12 @@ var _VrfManager = class _VrfManager {
       entropyConcat.set(kaspaBytes, 0);
       entropyConcat.set(nistBytes, KASPA_SIZE);
       entropyConcat.set(btcBytes, KASPA_SIZE + NIST_SIZE);
-      const entropyHash = await sha256(entropyConcat);
-      const entropyHex = bytesToHex3(entropyHash);
+      const entropyHash = await sha2563(entropyConcat);
+      const entropyHex = bytesToHex(entropyHash);
       const foldSeed = this._genesisTxId || this._gameId || "kktp";
-      const foldBitstring = await fold(bytesToHex3(hmacResult), entropyHex, { seed: foldSeed });
-      const vrfOutputBytes = await sha256(new TextEncoder().encode(foldBitstring));
-      const vrfOutput = bytesToHex3(vrfOutputBytes);
+      const foldBitstring = await fold(bytesToHex(hmacResult), entropyHex, { seed: foldSeed });
+      const vrfOutputBytes = await sha2563(new TextEncoder().encode(foldBitstring));
+      const vrfOutput = bytesToHex(vrfOutputBytes);
       this._currentVrfState = vrfOutputBytes;
       this._checkBtcDelta(btcBytes, btcHashHex);
       this._checkNistDelta();
@@ -34287,7 +34383,7 @@ var _VrfManager = class _VrfManager {
   _checkBtcDelta(currentBtcBytes, currentBtcHex) {
     if (!currentBtcHex || !this._lastBtcHashes || this._lastBtcHashes.length === 0) return;
     const lastFirst = this._lastBtcHashes[0];
-    const lastHex = lastFirst instanceof Uint8Array ? bytesToHex3(lastFirst) : String(lastFirst || "");
+    const lastHex = lastFirst instanceof Uint8Array ? bytesToHex(lastFirst) : String(lastFirst || "");
     if (lastHex && currentBtcHex && lastHex !== currentBtcHex) {
       this._pendingBtcDelta = currentBtcBytes;
       log18.info("BTC entropy delta detected", { newHash: currentBtcHex.substring(0, 16) });
@@ -34503,7 +34599,7 @@ var _BinaryPacker = class _BinaryPacker {
         const xRaw = buffer[off + 2] << 8 | buffer[off + 3];
         const yRaw = buffer[off + 4] << 8 | buffer[off + 5];
         const zRaw = buffer[off + 6] << 8 | buffer[off + 7];
-        const vrfFragment = bytesToHex3(buffer.slice(off + 8, off + 12));
+        const vrfFragment = bytesToHex(buffer.slice(off + 8, off + 12));
         const value = buffer[off + 12] << 8 | buffer[off + 13];
         moves.push({
           index: i,
@@ -34524,7 +34620,7 @@ var _BinaryPacker = class _BinaryPacker {
       } else {
         const lane = (actionLane & 15) - 1;
         const timeDelta = buffer[off + 1];
-        const vrfFragment = bytesToHex3(buffer.slice(off + 2, off + 6));
+        const vrfFragment = bytesToHex(buffer.slice(off + 2, off + 6));
         const value = buffer[off + 6] << 8 | buffer[off + 7];
         moves.push({
           index: i,
@@ -34549,7 +34645,7 @@ var _BinaryPacker = class _BinaryPacker {
   hexToBytes(hex, targetLength) {
     const result = new Uint8Array(targetLength);
     if (!hex || typeof hex !== "string") return result;
-    const bytes = hexToBytes5(hex);
+    const bytes = hexToBytes2(hex);
     result.set(bytes.slice(0, targetLength), 0);
     return result;
   }
@@ -34563,18 +34659,18 @@ var _BinaryPacker = class _BinaryPacker {
     return result;
   }
   bytesToHex(bytes) {
-    return bytesToHex3(bytes);
+    return bytesToHex(bytes);
   }
   getMerkleRootBytes(root2) {
     if (typeof root2 === "string" && root2.length >= 64) {
-      return hexToBytes5(root2).slice(0, 32);
+      return hexToBytes2(root2).slice(0, 32);
     }
     return new Uint8Array(32);
   }
   txIdToBytes(txId) {
     if (!txId) return new Uint8Array(32);
     if (typeof txId === "string" && txId.length >= 64) {
-      return hexToBytes5(txId).slice(0, 32);
+      return hexToBytes2(txId).slice(0, 32);
     }
     return new Uint8Array(32);
   }
@@ -34838,7 +34934,7 @@ __name(enrichMoves, "enrichMoves");
 function _parseAnchorHex(hex, codeToAction) {
   if (!hex) return null;
   try {
-    const bytes = hexToBytes5(hex);
+    const bytes = hexToBytes2(hex);
     if (bytes.length < ANCHOR.HEARTBEAT_HEADER_SIZE_V4) return null;
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const version = bytes[0];
@@ -34856,9 +34952,9 @@ function _parseV4(bytes, view, codeToAction) {
   const version = bytes[off++];
   const anchorType = bytes[off++];
   if (anchorType !== ANCHOR.TYPE_HEARTBEAT) return null;
-  const merkleRoot = bytesToHex3(bytes.slice(off, off + 32));
+  const merkleRoot = bytesToHex(bytes.slice(off, off + 32));
   off += 32;
-  const prevTxId = bytesToHex3(bytes.slice(off, off + 32));
+  const prevTxId = bytesToHex(bytes.slice(off, off + 32));
   off += 32;
   const deltaFlags = bytes[off++];
   const moveCount = bytes[off++];
@@ -34866,7 +34962,7 @@ function _parseV4(bytes, view, codeToAction) {
   for (let i = 0; i < moveCount && off + ANCHOR.MOVE_PACKET_SIZE <= bytes.length; i++) {
     const actionLane = bytes[off++];
     const timeDelta = bytes[off++];
-    const vrfFragment = bytesToHex3(bytes.slice(off, off + ANCHOR.VRF_FRAGMENT_BYTES));
+    const vrfFragment = bytesToHex(bytes.slice(off, off + ANCHOR.VRF_FRAGMENT_BYTES));
     off += ANCHOR.VRF_FRAGMENT_BYTES;
     const coinsTotal = bytes[off] << 8 | bytes[off + 1];
     off += 2;
@@ -34895,9 +34991,9 @@ function _parseV5(bytes, view, codeToAction) {
   const version = bytes[off++];
   const anchorType = bytes[off++];
   if (anchorType !== ANCHOR.TYPE_HEARTBEAT) return null;
-  const merkleRoot = bytesToHex3(bytes.slice(off, off + 32));
+  const merkleRoot = bytesToHex(bytes.slice(off, off + 32));
   off += 32;
-  const prevTxId = bytesToHex3(bytes.slice(off, off + 32));
+  const prevTxId = bytesToHex(bytes.slice(off, off + 32));
   off += 32;
   const deltaFlags = bytes[off++];
   const moveCount = bytes[off++];
@@ -34916,7 +35012,7 @@ function _parseV5(bytes, view, codeToAction) {
       const xRaw = bytes[off + 2] << 8 | bytes[off + 3];
       const yRaw = bytes[off + 4] << 8 | bytes[off + 5];
       const zRaw = bytes[off + 6] << 8 | bytes[off + 7];
-      const vrfFragment = bytesToHex3(bytes.slice(off + 8, off + 12));
+      const vrfFragment = bytesToHex(bytes.slice(off + 8, off + 12));
       const value = bytes[off + 12] << 8 | bytes[off + 13];
       moves.push({
         action: codeToAction[actionCode] || "move",
@@ -34935,7 +35031,7 @@ function _parseV5(bytes, view, codeToAction) {
     } else {
       const lane = actionByte & 15;
       const timeDelta = bytes[off + 1];
-      const vrfFragment = bytesToHex3(bytes.slice(off + 2, off + 6));
+      const vrfFragment = bytesToHex(bytes.slice(off + 2, off + 6));
       const value = bytes[off + 6] << 8 | bytes[off + 7];
       moves.push({
         action: codeToAction[actionCode] || `unknown_${actionCode}`,
@@ -34962,7 +35058,7 @@ function _parseDeltas(bytes, off, deltaFlags, view) {
   let deltaNistPulse = null;
   if (deltaFlags & ANCHOR.DELTA_FLAG_BTC) {
     if (off + 32 <= bytes.length) {
-      deltaBtcHash = bytesToHex3(bytes.slice(off, off + 32));
+      deltaBtcHash = bytesToHex(bytes.slice(off, off + 32));
       off += 32;
     }
   }
@@ -34970,9 +35066,9 @@ function _parseDeltas(bytes, off, deltaFlags, view) {
     if (off + ANCHOR.HEARTBEAT_DELTA_NIST_SIZE <= bytes.length) {
       const pulseIndex = Number(view.getBigUint64(off, false));
       off += 8;
-      const outputHash = bytesToHex3(bytes.slice(off, off + 64));
+      const outputHash = bytesToHex(bytes.slice(off, off + 64));
       off += 64;
-      const signature = bytesToHex3(bytes.slice(off, off + 512));
+      const signature = bytesToHex(bytes.slice(off, off + 512));
       off += 512;
       deltaNistPulse = { pulseIndex, outputHash, signature };
     }
@@ -35473,20 +35569,20 @@ var _AuditTrail = class _AuditTrail {
   static _parseGenesisHex(hex) {
     if (!hex) return null;
     try {
-      const bytes = hexToBytes5(hex);
+      const bytes = hexToBytes2(hex);
       if (bytes.length < ANCHOR.GENESIS_BASE_SIZE) return null;
       const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       let off = 0;
       const version = bytes[off++];
       const anchorType = bytes[off++];
       if (anchorType !== ANCHOR.TYPE_GENESIS) return null;
-      const gameIdHash = bytesToHex3(bytes.slice(off, off + 32));
+      const gameIdHash = bytesToHex(bytes.slice(off, off + 32));
       off += 32;
-      const hashedSeed = bytesToHex3(bytes.slice(off, off + 32));
+      const hashedSeed = bytesToHex(bytes.slice(off, off + 32));
       off += 32;
       const btcBlockHashes = [];
       for (let i = 0; i < ANCHOR.BTC_BLOCK_COUNT; i++) {
-        const h = bytesToHex3(bytes.slice(off, off + 32));
+        const h = bytesToHex(bytes.slice(off, off + 32));
         if (h !== "0".repeat(64)) btcBlockHashes.push(h);
         off += 32;
       }
@@ -35496,9 +35592,9 @@ var _AuditTrail = class _AuditTrail {
       off += 8;
       const nistPulseIndex = Number(view.getBigUint64(off, false));
       off += 8;
-      const nistOutputHash = bytesToHex3(bytes.slice(off, off + 64));
+      const nistOutputHash = bytesToHex(bytes.slice(off, off + 64));
       off += 64;
-      const nistSignature = bytesToHex3(bytes.slice(off, off + 512));
+      const nistSignature = bytesToHex(bytes.slice(off, off + 512));
       off += 512;
       const hasNistSignature = nistSignature !== "0".repeat(1024);
       return {
@@ -35551,20 +35647,20 @@ var _AuditTrail = class _AuditTrail {
   static _parseFinalHex(hex) {
     if (!hex) return null;
     try {
-      const bytes = hexToBytes5(hex);
+      const bytes = hexToBytes2(hex);
       if (bytes.length < ANCHOR.FINAL_SIZE) return null;
       const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       let off = 0;
       const version = bytes[off++];
       const anchorType = bytes[off++];
       if (anchorType !== ANCHOR.TYPE_FINAL) return null;
-      const finalMerkleRoot = bytesToHex3(bytes.slice(off, off + 32));
+      const finalMerkleRoot = bytesToHex(bytes.slice(off, off + 32));
       off += 32;
-      const genesisTxId = bytesToHex3(bytes.slice(off, off + 32));
+      const genesisTxId = bytesToHex(bytes.slice(off, off + 32));
       off += 32;
-      const prevTxId = bytesToHex3(bytes.slice(off, off + 32));
+      const prevTxId = bytesToHex(bytes.slice(off, off + 32));
       off += 32;
-      const resultLeafHash = bytesToHex3(bytes.slice(off, off + 32));
+      const resultLeafHash = bytesToHex(bytes.slice(off, off + 32));
       off += 32;
       const finalScore = view.getUint32(off, false);
       off += 4;
@@ -35723,7 +35819,7 @@ var _AnchorStrategy = class _AnchorStrategy {
       if (btcBlocks && Array.isArray(btcBlocks)) {
         btcBlockHashes = btcBlocks.slice(0, ANCHOR.BTC_BLOCK_COUNT).map((block) => {
           if (typeof block.hash === "string") {
-            return hexToBytes5(block.hash);
+            return hexToBytes2(block.hash);
           }
           return block.hash instanceof Uint8Array ? block.hash : new Uint8Array(32);
         });
@@ -35745,7 +35841,7 @@ var _AnchorStrategy = class _AnchorStrategy {
         nistPulse.pulseIndex = qrng.pulseIndex ?? 0;
         const outputHex = typeof qrng.outputValue === "string" ? qrng.outputValue : typeof qrng.outputHash === "string" ? qrng.outputHash : typeof qrng.hash === "string" ? qrng.hash : null;
         if (outputHex) {
-          nistPulse.outputHash = hexToBytes5(outputHex);
+          nistPulse.outputHash = hexToBytes2(outputHex);
         } else if (qrng.outputValue instanceof Uint8Array) {
           nistPulse.outputHash = qrng.outputValue;
         } else if (qrng.outputHash instanceof Uint8Array) {
@@ -35755,7 +35851,7 @@ var _AnchorStrategy = class _AnchorStrategy {
         }
         const signatureHex = typeof qrng.signatureValue === "string" ? qrng.signatureValue : typeof qrng.signature === "string" ? qrng.signature : null;
         if (signatureHex) {
-          nistPulse.signature = hexToBytes5(signatureHex);
+          nistPulse.signature = hexToBytes2(signatureHex);
         } else if (qrng.signatureValue instanceof Uint8Array) {
           nistPulse.signature = qrng.signatureValue;
         } else if (qrng.signature instanceof Uint8Array) {
@@ -35766,9 +35862,9 @@ var _AnchorStrategy = class _AnchorStrategy {
       log19.warn("Failed to get NIST QRNG", e);
     }
     const seedBytes = new TextEncoder().encode(vrfSeed ?? `${this._gameId}:genesis`);
-    const hashedSeed = await sha256(seedBytes);
+    const hashedSeed = await sha2563(seedBytes);
     const gameIdBytes = new TextEncoder().encode(this._gameId ?? "unknown");
-    const gameIdHash = await sha256(gameIdBytes);
+    const gameIdHash = await sha2563(gameIdBytes);
     const genesisBuffer = new ArrayBuffer(ANCHOR.GENESIS_BASE_SIZE);
     const genesisView = new DataView(genesisBuffer);
     const genesisBytes = new Uint8Array(genesisBuffer);
@@ -35800,7 +35896,7 @@ var _AnchorStrategy = class _AnchorStrategy {
     signaturePadded.set(nistPulse.signature.slice(0, 512), 0);
     genesisBytes.set(signaturePadded, offset);
     offset += 512;
-    const genesisHex = bytesToHex3(genesisBytes);
+    const genesisHex = bytesToHex(genesisBytes);
     log19.info("Genesis anchor built", {
       bytes: genesisBytes.length,
       btcBlocks: btcBlockHashes.length,
@@ -35995,7 +36091,7 @@ var _AnchorStrategy = class _AnchorStrategy {
           offset += 8;
           const outputHash = pending.nist.outputHash;
           if (typeof outputHash === "string") {
-            const hashBytes = hexToBytes5(outputHash);
+            const hashBytes = hexToBytes2(outputHash);
             heartbeatBytes.set(hashBytes.slice(0, 64), offset);
           } else if (outputHash instanceof Uint8Array) {
             heartbeatBytes.set(outputHash.slice(0, 64), offset);
@@ -36003,7 +36099,7 @@ var _AnchorStrategy = class _AnchorStrategy {
           offset += 64;
           const signature = pending.nist.signature;
           if (typeof signature === "string") {
-            const sigBytes = hexToBytes5(signature);
+            const sigBytes = hexToBytes2(signature);
             heartbeatBytes.set(sigBytes.slice(0, 512), offset);
           } else if (signature instanceof Uint8Array) {
             heartbeatBytes.set(signature.slice(0, 512), offset);
@@ -36011,7 +36107,7 @@ var _AnchorStrategy = class _AnchorStrategy {
           offset += 512;
           log19.info("Including NIST delta in heartbeat", { pulseIndex: pending.nist.pulseIndex });
         }
-        const heartbeatHex = bytesToHex3(heartbeatBytes);
+        const heartbeatHex = bytesToHex(heartbeatBytes);
         const message = this._buildAnchorPayload(BLOCKCHAIN.PREFIX_HEARTBEAT_HEX, heartbeatHex);
         log19.log("Sending v5 heartbeat anchor", {
           moveCount,
@@ -36044,7 +36140,7 @@ var _AnchorStrategy = class _AnchorStrategy {
             txId,
             moveCount,
             deltaFlags,
-            prevTxId: prevTxIdBytes ? bytesToHex3(prevTxIdBytes) : null
+            prevTxId: prevTxIdBytes ? bytesToHex(prevTxIdBytes) : null
           });
           this._onEvent("anchorSent", { txId, moveCount: moveHistory.length });
           this._wallet?.notifyTxResult?.(true);
@@ -36133,7 +36229,7 @@ var _AnchorStrategy = class _AnchorStrategy {
     offset += 32;
     const resultString = `RESULT:${finalScore}:${coinsCollected}:${outcome}:${raceTimeMs}`;
     const resultBytes = new TextEncoder().encode(resultString);
-    const resultLeafHash = await sha256(resultBytes);
+    const resultLeafHash = await sha2563(resultBytes);
     finalBytes.set(resultLeafHash, offset);
     offset += 32;
     finalView.setUint32(offset, finalScore >>> 0, false);
@@ -36144,7 +36240,7 @@ var _AnchorStrategy = class _AnchorStrategy {
     offset += 4;
     finalBytes[offset++] = outcome;
     finalBytes[offset++] = totalMoves;
-    const anchorHex = bytesToHex3(finalBytes);
+    const anchorHex = bytesToHex(finalBytes);
     this._binaryAnchor = finalBytes;
     log19.info("V4 Final anchor built", {
       bytes: finalBytes.length,
@@ -36321,7 +36417,7 @@ var _AnchorStrategy = class _AnchorStrategy {
     if (!this._kaspaLink || !walletInfo.address || !walletInfo.privateKeys) {
       return { success: false, error: "Wallet not available" };
     }
-    const anchorHex = bytesToHex3(this._binaryAnchor);
+    const anchorHex = bytesToHex(this._binaryAnchor);
     log19.info("Retrying final anchor (user-initiated)...");
     try {
       await new Promise((r) => setTimeout(r, 3e3));
@@ -36507,7 +36603,7 @@ var _MoveProcessor = class _MoveProcessor extends EventEmitter {
     bytes[1] = hash >>> 16 & 255;
     bytes[2] = hash >>> 8 & 255;
     bytes[3] = hash & 255;
-    return bytesToHex3(bytes);
+    return bytesToHex(bytes);
   }
   start(options) {
     this._gameId = options.gameId;
@@ -36613,7 +36709,7 @@ var _MoveProcessor = class _MoveProcessor extends EventEmitter {
       }
       throw e;
     }
-    const vrfFragment = vrfOutputBytes && vrfOutputBytes.length >= 4 ? bytesToHex3(vrfOutputBytes.slice(0, 4)) : "";
+    const vrfFragment = vrfOutputBytes && vrfOutputBytes.length >= 4 ? bytesToHex(vrfOutputBytes.slice(0, 4)) : "";
     const move = {
       type: MSG_TYPE.MOVE,
       gameId: this._gameId,
@@ -37096,7 +37192,7 @@ function getVrfFragment(move) {
   let vrfHex = move?.vrfOutputHex ?? move?.vrfOutput ?? "";
   if (!vrfHex) return "";
   if (vrfHex instanceof Uint8Array) {
-    vrfHex = bytesToHex3(vrfHex);
+    vrfHex = bytesToHex(vrfHex);
   }
   const clean = normalizeHex(vrfHex);
   return clean.slice(0, 8);
@@ -37326,8 +37422,8 @@ __name(verifyBtcHash, "verifyBtcHash");
 // kktp/audit/cheating/finalResult.js
 async function verifyFinalResultHash(finalData) {
   const resultString = `RESULT:${finalData.finalScore}:${finalData.coinsCollected}:${finalData.outcomeCode}:${finalData.raceTimeMs}`;
-  const hash = await sha256(new TextEncoder().encode(resultString));
-  const hashHex = bytesToHex3(hash);
+  const hash = await sha2563(new TextEncoder().encode(resultString));
+  const hashHex = bytesToHex(hash);
   if (!equalsHex(finalData.resultLeafHash, hashHex)) {
     return { ok: false, reason: "final_result_hash_mismatch" };
   }
@@ -37554,20 +37650,20 @@ function parseAnchorByType(type, anchorHex) {
 }
 __name(parseAnchorByType, "parseAnchorByType");
 function parseGenesisAnchor(anchorHex) {
-  const bytes = hexToBytes5(anchorHex);
+  const bytes = hexToBytes2(anchorHex);
   if (bytes.length < ANCHOR.GENESIS_BASE_SIZE) {
     return { error: "genesis_payload_too_short" };
   }
   let offset = 0;
   const version = bytes[offset++];
   const anchorType = bytes[offset++];
-  const gameIdHash = bytesToHex3(bytes.slice(offset, offset + 32));
+  const gameIdHash = bytesToHex(bytes.slice(offset, offset + 32));
   offset += 32;
-  const hashedSeed = bytesToHex3(bytes.slice(offset, offset + 32));
+  const hashedSeed = bytesToHex(bytes.slice(offset, offset + 32));
   offset += 32;
   const btcBlockHashes = [];
   for (let i = 0; i < ANCHOR.BTC_BLOCK_COUNT; i++) {
-    btcBlockHashes.push(bytesToHex3(bytes.slice(offset, offset + 32)));
+    btcBlockHashes.push(bytesToHex(bytes.slice(offset, offset + 32)));
     offset += 32;
   }
   const startDaaScore = readBigUint64BE(bytes, offset);
@@ -37576,9 +37672,9 @@ function parseGenesisAnchor(anchorHex) {
   offset += 8;
   const nistPulseIndex = readBigUint64BE(bytes, offset);
   offset += 8;
-  const nistOutputHash = bytesToHex3(bytes.slice(offset, offset + 64));
+  const nistOutputHash = bytesToHex(bytes.slice(offset, offset + 64));
   offset += 64;
-  const nistSignature = bytesToHex3(bytes.slice(offset, offset + 512));
+  const nistSignature = bytesToHex(bytes.slice(offset, offset + 512));
   offset += 512;
   return {
     version,
@@ -37595,16 +37691,16 @@ function parseGenesisAnchor(anchorHex) {
 }
 __name(parseGenesisAnchor, "parseGenesisAnchor");
 function parseHeartbeatAnchor(anchorHex) {
-  const bytes = hexToBytes5(anchorHex);
+  const bytes = hexToBytes2(anchorHex);
   if (bytes.length < ANCHOR.HEARTBEAT_HEADER_SIZE_V4) {
     return { error: "heartbeat_payload_too_short" };
   }
   let offset = 0;
   const version = bytes[offset++];
   const anchorType = bytes[offset++];
-  const merkleRoot = bytesToHex3(bytes.slice(offset, offset + 32));
+  const merkleRoot = bytesToHex(bytes.slice(offset, offset + 32));
   offset += 32;
-  const prevTxId = bytesToHex3(bytes.slice(offset, offset + 32));
+  const prevTxId = bytesToHex(bytes.slice(offset, offset + 32));
   offset += 32;
   const deltaFlags = bytes[offset++];
   const moveCount = bytes[offset++];
@@ -37628,7 +37724,7 @@ function parseHeartbeatAnchor(anchorHex) {
       const xRaw = bytes[offset + 2] << 8 | bytes[offset + 3];
       const yRaw = bytes[offset + 4] << 8 | bytes[offset + 5];
       const zRaw = bytes[offset + 6] << 8 | bytes[offset + 7];
-      const vrfFragment = bytesToHex3(bytes.slice(offset + 8, offset + 12));
+      const vrfFragment = bytesToHex(bytes.slice(offset + 8, offset + 12));
       const value = bytes[offset + 12] << 8 | bytes[offset + 13];
       moves.push({
         actionCode,
@@ -37647,7 +37743,7 @@ function parseHeartbeatAnchor(anchorHex) {
       if (offset + ANCHOR.MOVE_PACKET_SIZE > bytes.length) break;
       const lane = actionByte & 15;
       const timeDelta = bytes[offset + 1];
-      const vrfFragment = bytesToHex3(bytes.slice(offset + 2, offset + 6));
+      const vrfFragment = bytesToHex(bytes.slice(offset + 2, offset + 6));
       const coinsTotal = bytes[offset + 6] << 8 | bytes[offset + 7];
       moves.push({ actionCode, lane, timeDelta, vrfFragment, coinsTotal, value: coinsTotal });
       offset += ANCHOR.MOVE_PACKET_SIZE;
@@ -37657,7 +37753,7 @@ function parseHeartbeatAnchor(anchorHex) {
   let nistDelta = null;
   if (deltaFlags & ANCHOR.DELTA_FLAG_BTC) {
     if (offset + ANCHOR.HEARTBEAT_DELTA_BTC_SIZE <= bytes.length) {
-      btcDeltaHash = bytesToHex3(bytes.slice(offset, offset + 32));
+      btcDeltaHash = bytesToHex(bytes.slice(offset, offset + 32));
       offset += 32;
     }
   }
@@ -37665,9 +37761,9 @@ function parseHeartbeatAnchor(anchorHex) {
     if (offset + ANCHOR.HEARTBEAT_DELTA_NIST_SIZE <= bytes.length) {
       const pulseIndex = readBigUint64BE(bytes, offset);
       offset += 8;
-      const outputHash = bytesToHex3(bytes.slice(offset, offset + 64));
+      const outputHash = bytesToHex(bytes.slice(offset, offset + 64));
       offset += 64;
-      const signature = bytesToHex3(bytes.slice(offset, offset + 512));
+      const signature = bytesToHex(bytes.slice(offset, offset + 512));
       offset += 512;
       nistDelta = { pulseIndex, outputHash, signature };
     }
@@ -37687,17 +37783,17 @@ function parseHeartbeatAnchor(anchorHex) {
 }
 __name(parseHeartbeatAnchor, "parseHeartbeatAnchor");
 function parseFinalAnchor(anchorHex) {
-  const bytes = hexToBytes5(anchorHex);
+  const bytes = hexToBytes2(anchorHex);
   if (bytes.length < ANCHOR.FINAL_SIZE) {
     return { error: "final_payload_too_short" };
   }
   const anchorType = bytes[1];
   return {
     anchorType,
-    merkleRoot: bytesToHex3(bytes.slice(2, 34)),
-    genesisTxId: bytesToHex3(bytes.slice(34, 66)),
-    prevTxId: bytesToHex3(bytes.slice(66, 98)),
-    resultLeafHash: bytesToHex3(bytes.slice(98, 130)),
+    merkleRoot: bytesToHex(bytes.slice(2, 34)),
+    genesisTxId: bytesToHex(bytes.slice(34, 66)),
+    prevTxId: bytesToHex(bytes.slice(66, 98)),
+    resultLeafHash: bytesToHex(bytes.slice(98, 130)),
     finalScore: readUint32BE(bytes, 130),
     coinsCollected: readUint32BE(bytes, 134),
     raceTimeMs: readUint32BE(bytes, 138),
@@ -37763,19 +37859,19 @@ async function verifyVrfChain({
     if (vrfState === null) {
       const initTs = snapshot.initTimestamp ?? timestamp;
       const seedString = `${playerId}:${gameId}:${initTs}`;
-      vrfState = await sha256(new TextEncoder().encode(seedString));
+      vrfState = await sha2563(new TextEncoder().encode(seedString));
     }
     const shouldReinforce = genesisTxId && !genesisReinforced && snapshot.isGenesisReinforced === true;
     if (shouldReinforce) {
-      const txIdBytes = hexToBytes5(genesisTxId);
+      const txIdBytes = hexToBytes2(genesisTxId);
       const combined = new Uint8Array(VRF_STATE_SIZE2 + txIdBytes.length);
       combined.set(vrfState);
       combined.set(txIdBytes, VRF_STATE_SIZE2);
-      vrfState = await sha256(combined);
+      vrfState = await sha2563(combined);
       genesisReinforced = true;
     }
     const nistHashHex = normalizeHexInput(snapshot.nistOutputHash) || fallbackNistHex;
-    const nistBytes = nistHashHex ? await sha256(safeHexToBytes(nistHashHex, 64)) : new Uint8Array(32);
+    const nistBytes = nistHashHex ? await sha2563(safeHexToBytes(nistHashHex, 64)) : new Uint8Array(32);
     const btcHex = normalizeHexInput(snapshot.btcHash) || fallbackBtcHex;
     const btcBytes = btcHex ? padOrTruncate(safeHexToBytes(btcHex, 32), BTC_SIZE2) : new Uint8Array(32);
     const kaspaHex = normalizeHexInput(snapshot.kaspaBlockHash) || normalizeHexInput(move.kaspaBlockHashHex) || "";
@@ -37816,12 +37912,12 @@ async function verifyVrfChain({
     entropyConcat.set(kaspaBytes, 0);
     entropyConcat.set(nistBytes, KASPA_SIZE2);
     entropyConcat.set(btcBytes, KASPA_SIZE2 + NIST_SIZE2);
-    const entropyHash = await sha256(entropyConcat);
-    const entropyHex = bytesToHex3(entropyHash);
+    const entropyHash = await sha2563(entropyConcat);
+    const entropyHex = bytesToHex(entropyHash);
     const foldSeed = genesisTxId || gameId || "kktp";
-    const foldBitstring = await fold(bytesToHex3(hmacResult), entropyHex, { seed: foldSeed });
-    const vrfOutputBytes = await sha256(new TextEncoder().encode(foldBitstring));
-    const computedFragment = bytesToHex3(vrfOutputBytes.slice(0, 4));
+    const foldBitstring = await fold(bytesToHex(hmacResult), entropyHex, { seed: foldSeed });
+    const vrfOutputBytes = await sha2563(new TextEncoder().encode(foldBitstring));
+    const computedFragment = bytesToHex(vrfOutputBytes.slice(0, 4));
     const expectedFragment = normalizeHexInput(
       move.vrfFragment || move.vrfOutputHex || move.vrfOutput || ""
     ).slice(0, 8);
@@ -38053,13 +38149,13 @@ function parseGenesisPayload(bytes) {
   let offset = 0;
   const version = bytes[offset++];
   const anchorType = bytes[offset++];
-  const gameIdHash = bytesToHex3(bytes.slice(offset, offset + 32));
+  const gameIdHash = bytesToHex(bytes.slice(offset, offset + 32));
   offset += 32;
-  const hashedSeed = bytesToHex3(bytes.slice(offset, offset + 32));
+  const hashedSeed = bytesToHex(bytes.slice(offset, offset + 32));
   offset += 32;
   const btcBlockHashes = [];
   for (let i = 0; i < ANCHOR.BTC_BLOCK_COUNT; i++) {
-    btcBlockHashes.push(bytesToHex3(bytes.slice(offset, offset + 32)));
+    btcBlockHashes.push(bytesToHex(bytes.slice(offset, offset + 32)));
     offset += 32;
   }
   const startDaaScore = readBigUint64BE2(bytes, offset);
@@ -38068,9 +38164,9 @@ function parseGenesisPayload(bytes) {
   offset += 8;
   const nistPulseIndex = readBigUint64BE2(bytes, offset);
   offset += 8;
-  const nistOutputHash = bytesToHex3(bytes.slice(offset, offset + 64));
+  const nistOutputHash = bytesToHex(bytes.slice(offset, offset + 64));
   offset += 64;
-  const nistSignature = bytesToHex3(bytes.slice(offset, offset + 512));
+  const nistSignature = bytesToHex(bytes.slice(offset, offset + 512));
   lines.push(`version: ${version}`);
   lines.push(`anchorType: ${anchorType}`);
   lines.push(`gameIdHash: ${gameIdHash}`);
@@ -38097,9 +38193,9 @@ function parseHeartbeatPayload(bytes) {
   let offset = 0;
   const version = bytes[offset++];
   const anchorType = bytes[offset++];
-  const merkleRoot = bytesToHex3(bytes.slice(offset, offset + 32));
+  const merkleRoot = bytesToHex(bytes.slice(offset, offset + 32));
   offset += 32;
-  const prevTxId = bytesToHex3(bytes.slice(offset, offset + 32));
+  const prevTxId = bytesToHex(bytes.slice(offset, offset + 32));
   offset += 32;
   const deltaFlags = bytes[offset++];
   const moveCount = bytes[offset++];
@@ -38133,7 +38229,7 @@ function parseHeartbeatPayload(bytes) {
       const xRaw = bytes[offset + 2] << 8 | bytes[offset + 3];
       const yRaw = bytes[offset + 4] << 8 | bytes[offset + 5];
       const zRaw = bytes[offset + 6] << 8 | bytes[offset + 7];
-      const vrfFragment = bytesToHex3(bytes.slice(offset + 8, offset + 12));
+      const vrfFragment = bytesToHex(bytes.slice(offset + 8, offset + 12));
       const value = bytes[offset + 12] << 8 | bytes[offset + 13];
       const timeDeltaMs = timeDelta * ANCHOR.TIME_DELTA_SCALE;
       const x = decodeCoord14(xRaw);
@@ -38145,7 +38241,7 @@ function parseHeartbeatPayload(bytes) {
     } else {
       const lane = actionByte & 15;
       const timeDelta = bytes[offset + 1];
-      const vrfFragment = bytesToHex3(bytes.slice(offset + 2, offset + 6));
+      const vrfFragment = bytesToHex(bytes.slice(offset + 2, offset + 6));
       const value = bytes[offset + 6] << 8 | bytes[offset + 7];
       const timeDeltaMs = timeDelta * ANCHOR.TIME_DELTA_SCALE;
       lines.push(
@@ -38156,7 +38252,7 @@ function parseHeartbeatPayload(bytes) {
   }
   if (deltaFlags & ANCHOR.DELTA_FLAG_BTC) {
     if (offset + ANCHOR.HEARTBEAT_DELTA_BTC_SIZE <= bytes.length) {
-      const btcDelta = bytesToHex3(bytes.slice(offset, offset + 32));
+      const btcDelta = bytesToHex(bytes.slice(offset, offset + 32));
       offset += 32;
       lines.push(`btcDeltaHash: ${btcDelta}`);
     } else {
@@ -38167,9 +38263,9 @@ function parseHeartbeatPayload(bytes) {
     if (offset + ANCHOR.HEARTBEAT_DELTA_NIST_SIZE <= bytes.length) {
       const pulseIndex = readBigUint64BE2(bytes, offset);
       offset += 8;
-      const outputHash = bytesToHex3(bytes.slice(offset, offset + 64));
+      const outputHash = bytesToHex(bytes.slice(offset, offset + 64));
       offset += 64;
-      const signature = bytesToHex3(bytes.slice(offset, offset + 512));
+      const signature = bytesToHex(bytes.slice(offset, offset + 512));
       offset += 512;
       lines.push(`nistPulseIndex: ${pulseIndex}`);
       lines.push(`nistOutputHash: ${outputHash}`);
@@ -38191,13 +38287,13 @@ function parseFinalPayload(bytes) {
   let offset = 0;
   const version = bytes[offset++];
   const anchorType = bytes[offset++];
-  const merkleRoot = bytesToHex3(bytes.slice(offset, offset + 32));
+  const merkleRoot = bytesToHex(bytes.slice(offset, offset + 32));
   offset += 32;
-  const genesisTxId = bytesToHex3(bytes.slice(offset, offset + 32));
+  const genesisTxId = bytesToHex(bytes.slice(offset, offset + 32));
   offset += 32;
-  const prevTxId = bytesToHex3(bytes.slice(offset, offset + 32));
+  const prevTxId = bytesToHex(bytes.slice(offset, offset + 32));
   offset += 32;
-  const resultLeafHash = bytesToHex3(bytes.slice(offset, offset + 32));
+  const resultLeafHash = bytesToHex(bytes.slice(offset, offset + 32));
   offset += 32;
   const finalScore = readUint32BE2(bytes, offset);
   offset += 4;
@@ -38227,7 +38323,7 @@ function formatAnchorPayload(anchorItem) {
   if (!hex) {
     return "No payload available.";
   }
-  const bytes = hexToBytes5(hex);
+  const bytes = hexToBytes2(hex);
   const type = String(anchorItem?.type || "unknown").toLowerCase();
   const parsed = parseAnchorPayload(type, bytes);
   const groupedHex = groupHex(hex, 32);
@@ -38650,7 +38746,7 @@ function computeVrfInputHash(...hexStrings) {
   const combined = new Uint8Array(totalLen);
   let offset = 0;
   for (const hex of hexStrings) {
-    const bytes = hexToBytes5(hex);
+    const bytes = hexToBytes2(hex);
     combined.set(bytes, offset);
     offset += bytes.length;
   }
@@ -38711,7 +38807,7 @@ async function establishSession(adapter, discovery, response, keyIndex = 0, dhPr
     const isInitiatorVrfValid = await adapter.verify(
       discovery.vrf_value,
       discovery.vrf_proof,
-      bytesToHex3(initiatorVrfInputHash)
+      bytesToHex(initiatorVrfInputHash)
     );
     if (!isInitiatorVrfValid) {
       throw new Error("Handshake Failed: Initiator VRF Binding Mismatch.");
@@ -38721,7 +38817,7 @@ async function establishSession(adapter, discovery, response, keyIndex = 0, dhPr
     const isResponderVrfValid = await adapter.verify(
       response.vrf_value,
       response.vrf_proof,
-      bytesToHex3(responderVrfInputHash)
+      bytesToHex(responderVrfInputHash)
     );
     if (!isResponderVrfValid) {
       throw new Error("Handshake Failed: Responder VRF Binding Mismatch.");
@@ -38733,10 +38829,10 @@ async function establishSession(adapter, discovery, response, keyIndex = 0, dhPr
     throw new Error("Handshake Failed: Missing peer DH public key.");
   }
   const rawSharedSecret = session.deriveSharedSecret(peerDH);
-  const sharedSecretBytes = typeof rawSharedSecret === "string" ? hexToBytes5(rawSharedSecret) : rawSharedSecret;
-  const pubSigA = hexToBytes5(discovery.pub_sig);
-  const pubSigB = hexToBytes5(response.pub_sig_resp);
-  const sidBytes = hexToBytes5(discovery.sid);
+  const sharedSecretBytes = typeof rawSharedSecret === "string" ? hexToBytes2(rawSharedSecret) : rawSharedSecret;
+  const pubSigA = hexToBytes2(discovery.pub_sig);
+  const pubSigB = hexToBytes2(response.pub_sig_resp);
+  const sidBytes = hexToBytes2(discovery.sid);
   const info = new Uint8Array(pubSigA.length + pubSigB.length);
   info.set(pubSigA, 0);
   info.set(pubSigB, pubSigA.length);
@@ -38758,7 +38854,7 @@ async function establishSession(adapter, discovery, response, keyIndex = 0, dhPr
   mailboxInput.set(pubSigA, 0);
   mailboxInput.set(pubSigB, pubSigA.length);
   mailboxInput.set(sidBytes, pubSigA.length + pubSigB.length);
-  const mailboxId = bytesToHex3(blake2b(mailboxInput, { dkLen: 32 }));
+  const mailboxId = bytesToHex(blake2b(mailboxInput, { dkLen: 32 }));
   return { session, mailboxId, sessionKey: kSessionBytes };
 }
 __name(establishSession, "establishSession");
@@ -38770,7 +38866,7 @@ function constructAAD(mailboxId, direction, seq) {
       `Invalid KKTP direction: ${direction}. Must be "AtoB" or "BtoA".`
     );
   }
-  const mailboxBytes = typeof mailboxId === "string" ? hexToBytes5(mailboxId) : mailboxId;
+  const mailboxBytes = typeof mailboxId === "string" ? hexToBytes2(mailboxId) : mailboxId;
   if (mailboxBytes.length !== 32) {
     throw new Error("Invalid mailbox_id length. Expected 32-byte hash output.");
   }
@@ -38796,11 +38892,81 @@ __name(constructAAD, "constructAAD");
 
 // kktp/protocol/utils/kktpCodec.js
 init_canonical();
+
+// kktp/core/randomBytes.js
+var BUFFER_THRESHOLD = 64;
+var _provider = null;
+var _buffer = new Uint8Array(0);
+var _refilling = false;
+function setRandomBytesProvider(fn) {
+  if (typeof fn !== "function") {
+    throw new Error("randomBytes: provider must be a function (n) => Promise<Uint8Array>");
+  }
+  _provider = fn;
+}
+__name(setRandomBytesProvider, "setRandomBytesProvider");
+async function getRandomBytes(n) {
+  if (!_provider) {
+    throw new Error("randomBytes: setRandomBytesProvider was not called");
+  }
+  return await _provider(n);
+}
+__name(getRandomBytes, "getRandomBytes");
+function getRandomBytesSync(n) {
+  if (n <= 0 || !Number.isInteger(n)) {
+    throw new Error("randomBytes: n must be a positive integer");
+  }
+  if (_buffer.length < n) {
+    _scheduleRefill();
+    throw new Error(
+      `randomBytes: sync buffer has ${_buffer.length} bytes, need ${n}. Call await refillRandomBuffer() at init (Wait for Entropy gate).`
+    );
+  }
+  const out = _buffer.slice(0, n);
+  _buffer = _buffer.slice(n);
+  _scheduleRefill();
+  return out;
+}
+__name(getRandomBytesSync, "getRandomBytesSync");
+function _scheduleRefill() {
+  if (_refilling || !_provider || _buffer.length >= BUFFER_THRESHOLD) return;
+  _refilling = true;
+  _doRefill().finally(() => {
+    _refilling = false;
+  });
+}
+__name(_scheduleRefill, "_scheduleRefill");
+async function _doRefill() {
+  if (!_provider) return;
+  while (_buffer.length < BUFFER_THRESHOLD) {
+    const chunk = await _provider(32);
+    if (!chunk || chunk.length === 0) break;
+    const combined = new Uint8Array(_buffer.length + chunk.length);
+    combined.set(_buffer);
+    combined.set(chunk, _buffer.length);
+    _buffer = combined;
+  }
+}
+__name(_doRefill, "_doRefill");
+async function refillRandomBuffer() {
+  if (!_provider) {
+    throw new Error("randomBytes: setRandomBytesProvider was not called");
+  }
+  await _doRefill();
+  if (_buffer.length < BUFFER_THRESHOLD) {
+    throw new Error(
+      `randomBytes: refill did not reach threshold (${_buffer.length} < ${BUFFER_THRESHOLD})`
+    );
+  }
+}
+__name(refillRandomBuffer, "refillRandomBuffer");
+
+// kktp/protocol/utils/kktpCodec.js
 import { xchacha20poly1305 } from "https://esm.sh/@noble/ciphers/chacha";
 function pack(kktpState, plaintext, direction, seq) {
   const { sessionKey, mailboxId, sid } = kktpState;
-  const nonceBytes = crypto.getRandomValues(new Uint8Array(24));
-  const nonceHex = bytesToHex3(nonceBytes);
+  const nonceBytes = getRandomBytesSync(24);
+  const nonceHex = bytesToHex(nonceBytes);
   const aad = constructAAD(mailboxId, direction, seq);
   const keyBytes = normalizeKey(sessionKey);
   if (!(keyBytes instanceof Uint8Array) || keyBytes.length !== 32) {
@@ -38819,7 +38985,7 @@ function pack(kktpState, plaintext, direction, seq) {
     direction,
     seq,
     nonce: nonceHex,
-    ciphertext: bytesToHex3(ciphertext)
+    ciphertext: bytesToHex(ciphertext)
   };
   return canonicalize(msgObj);
 }
@@ -38830,8 +38996,8 @@ function unpack(kktpState, msg) {
   if (msg.mailbox_id !== mailboxId) return null;
   if (msg.sid !== sid) return null;
   const aad = constructAAD(mailboxId, msg.direction, msg.seq);
-  const nonceBytes = hexToBytes5(msg.nonce);
-  const ciphertextBytes = hexToBytes5(msg.ciphertext);
+  const nonceBytes = hexToBytes2(msg.nonce);
+  const ciphertextBytes = hexToBytes2(msg.ciphertext);
   if (nonceBytes.length !== 24) {
     throw new Error("Invalid nonce length: expected 24 bytes.");
   }
@@ -39061,20 +39227,55 @@ var _KKTPStateMachine = class _KKTPStateMachine {
 __name(_KKTPStateMachine, "KKTPStateMachine");
 var KKTPStateMachine = _KKTPStateMachine;
 
+// kktp/protocol/utils/secureId.js
+import { blake2b as blake2b2 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
+function finalizeId(rawEntropy, context) {
+  const combined = `${String(rawEntropy).toLowerCase()}-${String(context).toLowerCase()}`;
+  return bytesToHex(
+    blake2b2(new TextEncoder().encode(combined), { dkLen: 32 })
+  ).toLowerCase();
+}
+__name(finalizeId, "finalizeId");
+async function generateSecureId(adapter, context) {
+  let raw = null;
+  let lastFullError = null;
+  let lastPartialError = null;
+  try {
+    raw = await adapter.generateFullRandomness();
+    if (raw) return finalizeId(raw, context);
+  } catch (err2) {
+    lastFullError = err2 instanceof Error ? err2 : new Error(String(err2));
+  }
+  try {
+    raw = await adapter.generatePartialRandomness();
+    if (raw) return finalizeId(raw, context);
+  } catch (err2) {
+    lastPartialError = err2 instanceof Error ? err2 : new Error(String(err2));
+  }
+  const message = "SecureId: failed to obtain VRF randomness";
+  const err = new Error(message, { cause: lastPartialError ?? lastFullError ?? void 0 });
+  err.details = {
+    full: lastFullError ? lastFullError.message : null,
+    partial: lastPartialError ? lastPartialError.message : null
+  };
+  throw err;
+}
+__name(generateSecureId, "generateSecureId");
+
 // kktp/protocol/integrity/anchorFactory.js
 import { xchacha20poly1305 as xchacha20poly13052 } from "https://esm.sh/v135/@noble/ciphers/chacha";
-import { blake2b as blake2b2 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
+import { blake2b as blake2b3 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
 function computeVrfInputHash2(...hexStrings) {
-  const blake = blake2b2.create({ dkLen: 32 });
+  const blake = blake2b3.create({ dkLen: 32 });
   blake.update(new TextEncoder().encode("KKTP-VRF-V1"));
   for (const hex of hexStrings) {
-    const bytes = hexToBytes5(hex.toLowerCase());
+    const bytes = hexToBytes2(hex.toLowerCase());
     const lenBuf = new ArrayBuffer(4);
     new DataView(lenBuf).setUint32(0, bytes.length, true);
     blake.update(new Uint8Array(lenBuf));
     blake.update(bytes);
   }
-  return bytesToHex3(blake.digest());
+  return bytesToHex(blake.digest());
 }
 __name(computeVrfInputHash2, "computeVrfInputHash");
 var _AnchorFactory = class _AnchorFactory {
@@ -39092,28 +39293,7 @@ var _AnchorFactory = class _AnchorFactory {
    * Per §6.1: VRF is optional
    */
   async createDiscovery({ meta, sig, dh }) {
-    let sid = null;
-    try {
-      const vrfHex = await this._adapter.generateFullRandomness();
-      if (vrfHex) sid = this._finalizeSid(vrfHex, sig.publicKey);
-    } catch {
-    }
-    if (!sid) {
-      try {
-        const vrfHex = await this._adapter.generatePartialRandomness();
-        if (vrfHex) sid = this._finalizeSid(vrfHex, sig.publicKey);
-      } catch {
-      }
-    }
-    if (!sid) {
-      try {
-        const latestBlock = await this._adapter.getLatestBlock();
-        sid = this._finalizeSid(latestBlock.hash, sig.publicKey);
-      } catch (e) {
-        const emergencySalt = `${Date.now()}-${Math.random()}`;
-        sid = this._finalizeSid(emergencySalt, sig.publicKey);
-      }
-    }
+    const sid = await generateSecureId(this._adapter, sig.publicKey);
     const normalizedMeta = {
       game: meta.game || "Unknown",
       version: meta.version || "1.0.0",
@@ -39140,7 +39320,7 @@ var _AnchorFactory = class _AnchorFactory {
     try {
       const vrfData = await this._adapter.prove({ seedInput: vrfInputHash });
       anchor.vrf_value = vrfData.finalOutput;
-      anchor.vrf_proof = bytesToHex3(
+      anchor.vrf_proof = bytesToHex(
         new TextEncoder().encode(JSON.stringify(vrfData.proof))
       );
     } catch {
@@ -39178,7 +39358,7 @@ var _AnchorFactory = class _AnchorFactory {
     try {
       const vrfData = await this._adapter.prove({ seedInput: vrfInputHash });
       response.vrf_value = vrfData.finalOutput;
-      response.vrf_proof = bytesToHex3(
+      response.vrf_proof = bytesToHex(
         new TextEncoder().encode(JSON.stringify(vrfData.proof))
       );
     } catch {
@@ -39194,7 +39374,7 @@ var _AnchorFactory = class _AnchorFactory {
   async createMessage(sid, mailboxId, direction, seq, plaintext, sessionKey) {
     const messageInfo = new TextEncoder().encode(`msg-${direction}-${seq}`);
     const messageKey = await this._deriveMessageKey(sessionKey, messageInfo);
-    const nonce = window.crypto.getRandomValues(new Uint8Array(24));
+    const nonce = await this._adapter.getRandomBytes(24);
     const aad = constructAAD(mailboxId, direction, seq);
     const chacha = xchacha20poly13052(messageKey, nonce, aad);
     const ciphertext = chacha.encrypt(new TextEncoder().encode(plaintext));
@@ -39205,8 +39385,8 @@ var _AnchorFactory = class _AnchorFactory {
       mailbox_id: mailboxId,
       direction,
       seq: Number(seq),
-      nonce: bytesToHex3(nonce),
-      ciphertext: bytesToHex3(ciphertext)
+      nonce: bytesToHex(nonce),
+      ciphertext: bytesToHex(ciphertext)
     };
   }
   /**
@@ -39224,22 +39404,12 @@ var _AnchorFactory = class _AnchorFactory {
     return anchor;
   }
   /**
-   * Internal helper to ensure every SID is uniquely bound to the player's identity
-   * and formatted correctly for the Kaspa Kinesis protocol.
-   */
-  _finalizeSid(rawEntropy, publicKey) {
-    const combined = `${rawEntropy.toLowerCase()}-${publicKey.toLowerCase()}`;
-    return bytesToHex3(
-      blake2b2(new TextEncoder().encode(combined), { dkLen: 32 })
-    ).toLowerCase();
-  }
-  /**
    * Internal helper to derive a unique message key from the session key, sequence number, and direction.
    * This ensures that each message has a distinct encryption key, enhancing security.
    */
   async _deriveMessageKey(baseKey, info) {
     const source = new Uint8Array([...baseKey, ...info]);
-    return blake2b2(source, { dkLen: 32 });
+    return blake2b3(source, { dkLen: 32 });
   }
 };
 __name(_AnchorFactory, "AnchorFactory");
@@ -39312,7 +39482,7 @@ var _KKTPProtocol = class _KKTPProtocol {
       pub = keys.sig.publicKey;
     }
     if (priv instanceof Uint8Array) {
-      priv = bytesToHex3(priv);
+      priv = bytesToHex(priv);
     }
     this.sm.kktp.myPrivSig = priv;
     this.sm.kktp.myPubSig = pub;
@@ -39601,7 +39771,7 @@ function extractResumeState(session) {
   let sessionKeyHex = null;
   const rawKey = kktp.sessionKey;
   if (rawKey instanceof Uint8Array && rawKey.length > 0) {
-    sessionKeyHex = bytesToHex3(rawKey);
+    sessionKeyHex = bytesToHex(rawKey);
   } else if (typeof rawKey === "string" && rawKey.length > 0) {
     sessionKeyHex = rawKey;
   }
@@ -39620,7 +39790,9 @@ function extractResumeState(session) {
     createdAt: session?.createdAt || Date.now(),
     discovery: session?.discovery || null,
     response: session?.response || null,
-    messages: session?.messages || []
+    messages: session?.messages || [],
+    messageIdCounter: session?.messageIdCounter ?? 0,
+    pendingMessageIds: Array.isArray(session?.pendingMessageIds) ? session.pendingMessageIds : []
   };
 }
 __name(extractResumeState, "extractResumeState");
@@ -39648,7 +39820,7 @@ function applyResumeState(ctx, resume) {
     if (resume.K_session instanceof Uint8Array) {
       kktp.sessionKey = resume.K_session;
     } else if (typeof resume.K_session === "string") {
-      kktp.sessionKey = hexToBytes5(resume.K_session);
+      kktp.sessionKey = hexToBytes2(resume.K_session);
     }
   }
   if (resume.outboundSeq != null) kktp.outboundSeq = resume.outboundSeq;
@@ -39663,6 +39835,8 @@ function applyResumeState(ctx, resume) {
   }
   if (resume.my_pub_sig) kktp.myPubSig = resume.my_pub_sig;
   if (resume.remote_pub_sig) kktp.peerPubSig = resume.remote_pub_sig;
+  if (resume.messageIdCounter != null) ctx.messageIdCounter = resume.messageIdCounter;
+  if (Array.isArray(resume.pendingMessageIds)) ctx.pendingMessageIds = resume.pendingMessageIds;
 }
 __name(applyResumeState, "applyResumeState");
 function zeroOutSessionKey(session) {
@@ -39852,7 +40026,7 @@ var _SessionVault = class _SessionVault {
   exportSessions({ includeMessages = true } = {}) {
     const toHexIfBytes = /* @__PURE__ */ __name((value) => {
       if (typeof value === "string") return value;
-      if (value instanceof Uint8Array) return bytesToHex3(value);
+      if (value instanceof Uint8Array) return bytesToHex(value);
       return null;
     }, "toHexIfBytes");
     const sessions = [];
@@ -39871,6 +40045,8 @@ var _SessionVault = class _SessionVault {
         response: s.response || null,
         peerPubSig: s.peerPubSig || null,
         messages: includeMessages ? s.messages || [] : [],
+        messageIdCounter: s.messageIdCounter ?? 0,
+        pendingMessageIds: Array.isArray(s.pendingMessageIds) ? s.pendingMessageIds : [],
         myDhPriv,
         myPrivSig,
         resumeState
@@ -40064,6 +40240,8 @@ var _SessionVault = class _SessionVault {
         discovery: s.discovery,
         response: s.response,
         messages: s.messages || [],
+        messageIdCounter: s.messageIdCounter ?? 0,
+        pendingMessageIds: Array.isArray(s.pendingMessageIds) ? s.pendingMessageIds : [],
         peerPubSig: s.peerPubSig || s.response?.pub_sig_resp || null,
         isInitiator: true,
         createdAt: s.createdAt || Date.now()
@@ -40134,6 +40312,8 @@ var _SessionVault = class _SessionVault {
       discovery: s.discovery,
       response: s.response || null,
       messages: s.messages || [],
+      messageIdCounter: s.messageIdCounter ?? 0,
+      pendingMessageIds: Array.isArray(s.pendingMessageIds) ? s.pendingMessageIds : [],
       peerPubSig: s.peerPubSig || s.discovery?.pub_sig || null,
       isInitiator: false,
       createdAt: s.createdAt || Date.now()
@@ -40425,7 +40605,7 @@ var _HandoverEngine = class _HandoverEngine {
         if (!payloadHex) return false;
         let rawPayload = "";
         try {
-          rawPayload = hexToString2(payloadHex);
+          rawPayload = hexToString(payloadHex);
         } catch {
           return false;
         }
@@ -40460,7 +40640,7 @@ var _HandoverEngine = class _HandoverEngine {
         if (!payloadHex) return false;
         let rawPayload = "";
         try {
-          rawPayload = hexToString2(payloadHex);
+          rawPayload = hexToString(payloadHex);
         } catch {
           return false;
         }
@@ -40546,7 +40726,7 @@ var _HandoverEngine = class _HandoverEngine {
         if (!payloadHex) return false;
         let rawPayload = "";
         try {
-          rawPayload = hexToString2(payloadHex);
+          rawPayload = hexToString(payloadHex);
         } catch {
           return false;
         }
@@ -40818,6 +40998,8 @@ var SessionPersistence = _SessionPersistence;
 // kktp/protocol/sessions/sessionFacade.js
 var log23 = Logger.create(LogModule.protocol.sessions.sessionFacade);
 var DEFAULT_KKTP_SEND_AMOUNT = "0.5";
+var POOL_REFILL_SIZE = 10;
+var POOL_REFILL_THRESHOLD = 3;
 var _SessionFacade = class _SessionFacade {
   /**
    * @param {import('../../adapters/kaspaAdapter.js').KaspaAdapter} adapter - KaspaAdapter instance
@@ -40914,7 +41096,21 @@ var _SessionFacade = class _SessionFacade {
       ctx.sm.keyIndex = branch.keyIndex;
       ctx.sm.kktp.prederivedKeys = branch.prederivedKeys;
     }
-    const { discovery } = await ctx.protocol.createDiscoveryAnchor(meta);
+    let discovery;
+    try {
+      const out = await ctx.protocol.createDiscoveryAnchor(meta);
+      discovery = out.discovery;
+    } catch (err) {
+      const details = err?.details;
+      const fullMsg = details?.full ?? err?.cause?.message;
+      const partialMsg = details?.partial;
+      log23.warn("KKTP: discovery anchor creation failed (VRF)", {
+        message: err?.message,
+        full: fullMsg ?? "(none)",
+        partial: partialMsg ?? "(none)"
+      });
+      throw err;
+    }
     this._vault.setPendingDiscovery(discovery.sid, {
       ...ctx,
       discovery,
@@ -40956,10 +41152,13 @@ var _SessionFacade = class _SessionFacade {
       discovery: discoveryAnchor,
       response,
       messages: [],
+      pendingMessageIds: [],
+      messageIdCounter: 0,
       peerPubSig: discoveryAnchor.pub_sig,
       isInitiator: false,
       createdAt: Date.now()
     });
+    this._refillIdPool(mailboxId);
     const payload = buildAnchorPayload(response);
     const address = toAddress ?? await this._adapter.getAddress();
     const fromAddress = await this._adapter.getAddressWithLargestUtxo();
@@ -41003,8 +41202,9 @@ var _SessionFacade = class _SessionFacade {
       privateKeys
     });
     session.messages = session.messages || [];
+    const id = await this._nextMessageId(mailboxId);
     session.messages.push({
-      id: crypto.randomUUID(),
+      id,
       direction: session.sm.isInitiator ? "AtoB" : "BtoA",
       plaintext,
       timestamp: Date.now(),
@@ -41057,6 +41257,61 @@ var _SessionFacade = class _SessionFacade {
   // ─────────────────────────────────────────────────────────────
   async resumeSession(options) {
     return await this._handover.resumeSession(options);
+  }
+  // ─────────────────────────────────────────────────────────────
+  // Message ID pool (VRF-only; sync-safe for _handleIncomingMessage)
+  // ─────────────────────────────────────────────────────────────
+  /**
+   * Refill the session's pendingMessageIds pool. Re-entrancy guard prevents concurrent refills.
+   * @param {string} mailboxId
+   */
+  _refillIdPool(mailboxId) {
+    const session = this._vault.getSession(mailboxId);
+    if (!session) return;
+    if (session._isRefilling) return;
+    session._isRefilling = true;
+    (async () => {
+      try {
+        for (let i = 0; i < POOL_REFILL_SIZE; i++) {
+          const s = this._vault.getSession(mailboxId);
+          if (!s) break;
+          const context = `msg:${mailboxId}:${s.messageIdCounter}`;
+          s.messageIdCounter += 1;
+          const id = await generateSecureId(this._adapter, context);
+          s.pendingMessageIds = s.pendingMessageIds || [];
+          s.pendingMessageIds.push(id);
+        }
+      } catch (err) {
+        log23.warn("KKTP: ID pool refill failed", { mailboxId: mailboxId?.slice(0, 8), error: err?.message });
+      } finally {
+        const s = this._vault.getSession(mailboxId);
+        if (s) s._isRefilling = false;
+        this._vault.schedulePersist(mailboxId);
+      }
+    })();
+  }
+  /**
+   * Get one message ID for outbound use (async). Uses pool or generates on demand.
+   * @param {string} mailboxId
+   * @returns {Promise<string>}
+   */
+  async _nextMessageId(mailboxId) {
+    const session = this._vault.getSession(mailboxId);
+    if (!session) throw new Error(`KKTP: No session for mailboxId ${mailboxId}`);
+    session.pendingMessageIds = session.pendingMessageIds || [];
+    if (session.messageIdCounter == null) session.messageIdCounter = 0;
+    if (session.pendingMessageIds.length > 0) {
+      const id2 = session.pendingMessageIds.shift();
+      if (session.pendingMessageIds.length < POOL_REFILL_THRESHOLD) {
+        this._refillIdPool(mailboxId);
+      }
+      return id2;
+    }
+    const context = `msg:${mailboxId}:out:${session.messageIdCounter}`;
+    session.messageIdCounter += 1;
+    const id = await generateSecureId(this._adapter, context);
+    this._refillIdPool(mailboxId);
+    return id;
   }
   // ─────────────────────────────────────────────────────────────
   // Internal Helpers
@@ -41149,10 +41404,13 @@ var _SessionFacade = class _SessionFacade {
         discovery: pending.discovery,
         response: anchor,
         messages: [],
+        pendingMessageIds: [],
+        messageIdCounter: 0,
         peerPubSig: responderPubSig,
         isInitiator: true,
         createdAt: Date.now()
       });
+      this._refillIdPool(mailboxId);
       if (!isLobbyDiscovery) {
         this._vault.deletePendingDiscovery(anchor.sid);
       }
@@ -41199,6 +41457,8 @@ var _SessionFacade = class _SessionFacade {
     if (!session) {
       return { type: "message_ignored", mailboxId };
     }
+    if (!Array.isArray(session.pendingMessageIds)) session.pendingMessageIds = [];
+    if (session._messageNonceCounter == null) session._messageNonceCounter = 0;
     const plaintexts = session.sm.receiveMessage(msgObject);
     if (plaintexts && plaintexts.length > 0) {
       session.messages = session.messages || [];
@@ -41215,18 +41475,62 @@ var _SessionFacade = class _SessionFacade {
           };
           continue;
         }
-        session.messages.push({
-          id: crypto.randomUUID(),
-          direction: msgObject.direction,
-          plaintext,
-          timestamp: Date.now(),
-          status: "confirmed",
-          isOutbound: false
-        });
+        if (session.pendingMessageIds.length > 0) {
+          const id = session.pendingMessageIds.shift();
+          if (session.pendingMessageIds.length < POOL_REFILL_THRESHOLD) {
+            this._refillIdPool(mailboxId);
+          }
+          session.messages.push({
+            id,
+            direction: msgObject.direction,
+            plaintext,
+            timestamp: Date.now(),
+            status: "confirmed",
+            isOutbound: false
+          });
+        } else {
+          log23.warn("KKTP: message ID pool empty for mailbox", { mailboxId: mailboxId?.slice(0, 8) });
+          const pendingNonce = session._messageNonceCounter++;
+          session.messages.push({
+            id: null,
+            isPending: true,
+            pendingNonce,
+            direction: msgObject.direction,
+            plaintext,
+            timestamp: Date.now(),
+            status: "confirmed",
+            isOutbound: false
+          });
+          this._patchPendingMessageId(mailboxId, pendingNonce);
+        }
       }
       this._vault.schedulePersist(mailboxId);
     }
     return { type: "messages", mailboxId, messages: plaintexts || [] };
+  }
+  /**
+   * Fire-and-forget: generate VRF id and patch the message with matching pendingNonce. Try/catch to avoid unhandled rejection.
+   * @param {string} mailboxId
+   * @param {number} pendingNonce
+   */
+  _patchPendingMessageId(mailboxId, pendingNonce) {
+    (async () => {
+      try {
+        const id = await generateSecureId(this._adapter, `msg:${mailboxId}:in`);
+        const session = this._vault.getSession(mailboxId);
+        if (!session?.messages) return;
+        const msg = session.messages.find(
+          (m) => m.isPending === true && m.pendingNonce === pendingNonce
+        );
+        if (!msg) return;
+        msg.id = id;
+        delete msg.isPending;
+        delete msg.pendingNonce;
+        this._vault.schedulePersist(mailboxId);
+      } catch (err) {
+        log23.warn("KKTP: patch pending message id failed", { mailboxId: mailboxId?.slice(0, 8), error: err?.message });
+      }
+    })();
   }
   // ─────────────────────────────────────────────────────────────
   // Expose Internal Services (for advanced use cases)
@@ -41266,7 +41570,7 @@ var _LobbyCodec = class _LobbyCodec {
     if (!(groupKey instanceof Uint8Array) || groupKey.length !== 32) {
       throw new Error("Group key must be 32 bytes");
     }
-    const nonce = crypto.getRandomValues(new Uint8Array(24));
+    const nonce = await getRandomBytes(24);
     const aad = this._constructAAD(groupMailboxId, keyVersion);
     const chacha = xchacha20poly13053(groupKey, nonce, aad);
     const plaintextBytes = new TextEncoder().encode(plaintext);
@@ -41276,8 +41580,8 @@ var _LobbyCodec = class _LobbyCodec {
       version: this.version,
       senderPubSig,
       keyVersion,
-      nonce: bytesToHex3(nonce),
-      ciphertext: bytesToHex3(ciphertext),
+      nonce: bytesToHex(nonce),
+      ciphertext: bytesToHex(ciphertext),
       timestamp: Date.now()
     };
   }
@@ -41296,8 +41600,8 @@ var _LobbyCodec = class _LobbyCodec {
       throw new Error("Invalid encrypted message structure");
     }
     const aad = this._constructAAD(groupMailboxId, encrypted.keyVersion);
-    const nonce = hexToBytes5(encrypted.nonce);
-    const ciphertext = hexToBytes5(encrypted.ciphertext);
+    const nonce = hexToBytes2(encrypted.nonce);
+    const ciphertext = hexToBytes2(encrypted.ciphertext);
     if (nonce.length !== 24) {
       throw new Error("Invalid nonce length");
     }
@@ -41311,7 +41615,7 @@ var _LobbyCodec = class _LobbyCodec {
    * @private
    */
   _constructAAD(groupMailboxId, keyVersion) {
-    const mailboxBytes = hexToBytes5(groupMailboxId);
+    const mailboxBytes = hexToBytes2(groupMailboxId);
     const versionBytes = new Uint8Array(4);
     new DataView(versionBytes.buffer).setUint32(0, keyVersion, false);
     const aad = new Uint8Array(mailboxBytes.length + 4);
@@ -41435,17 +41739,17 @@ function resetLobbyContext(ctx) {
 __name(resetLobbyContext, "resetLobbyContext");
 
 // kktp/lobby/parts/lobbyUtils.js
-import { blake2b as blake2b3 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
-var uint8ToHex = bytesToHex3;
-var hexToUint8 = hexToBytes5;
+import { blake2b as blake2b4 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
+var uint8ToHex = bytesToHex;
+var hexToUint8 = hexToBytes2;
 async function generateGroupKey() {
-  return crypto.getRandomValues(new Uint8Array(32));
+  return await getRandomBytes(32);
 }
 __name(generateGroupKey, "generateGroupKey");
 function deriveGroupMailboxId(lobbyId) {
   const encoder = new TextEncoder();
   const data = encoder.encode(`KKTP:GROUP:MAILBOX:${lobbyId}`);
-  const hash = blake2b3(data, { dkLen: 32 });
+  const hash = blake2b4(data, { dkLen: 32 });
   return uint8ToHex(hash);
 }
 __name(deriveGroupMailboxId, "deriveGroupMailboxId");
@@ -41457,7 +41761,7 @@ function computeStateRoot(lobby) {
     members
   });
   const encoder = new TextEncoder();
-  const hash = blake2b3(encoder.encode(data), { dkLen: 32 });
+  const hash = blake2b4(encoder.encode(data), { dkLen: 32 });
   return uint8ToHex(hash);
 }
 __name(computeStateRoot, "computeStateRoot");
@@ -43585,6 +43889,13 @@ var _LobbyManager = class _LobbyManager {
       return { lobbyId, discovery, groupMailboxId, joinCode };
     } catch (err) {
       this._setState(LOBBY_STATES.IDLE);
+      if (err?.details) {
+        log36.warn("KKTP Lobby: Host failed (VRF randomness)", {
+          message: err.message,
+          full: err.details.full ?? "(none)",
+          partial: err.details.partial ?? "(none)"
+        });
+      }
       throw err;
     }
   }
@@ -44540,6 +44851,13 @@ var _KKGameEngine = class _KKGameEngine {
           TIMEOUTS.VRF,
           "VRF initialization timed out"
         );
+        await this._withTimeout(
+          this._adapter.waitForKaspaBlocks(1, 15e3),
+          2e4,
+          "Waiting for Kaspa blocks timed out"
+        );
+        setRandomBytesProvider(this._adapter.getRandomBytes.bind(this._adapter));
+        await refillRandomBuffer();
         this._state = GameState.READY;
         this._emit(GameEvent.INITIALIZED, {
           address: this._address,

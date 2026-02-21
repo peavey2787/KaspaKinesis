@@ -7,7 +7,8 @@ import {
   unsubscribeFromBlocks,
   getBlockBuffer,
   clearBlockBuffer,
-  hasEnoughBlocks
+  hasEnoughBlocks,
+  waitForBlocks,
 } from "./kaspa.js";
 import { getQRNG } from "./qrng.js";
 
@@ -40,4 +41,5 @@ export {
   getBlockBuffer,
   clearBlockBuffer,
   hasEnoughBlocks,
+  waitForBlocks,
 };

@@ -16,6 +16,7 @@ import {
   hexToBytes,
   truncate,
 } from "../../core/conversions.js";
+import { getRandomBytes } from "../../core/randomBytes.js";
 
 /**
  * Convert Uint8Array to hex string.
@@ -37,11 +38,11 @@ export const hexToUint8 = hexToBytes;
 export { truncate };
 
 /**
- * Generate a 32-byte cryptographic group key
+ * Generate a 32-byte cryptographic group key from VRF
  * @returns {Promise<Uint8Array>}
  */
 export async function generateGroupKey() {
-  return crypto.getRandomValues(new Uint8Array(32));
+  return await getRandomBytes(32);
 }
 
 /**

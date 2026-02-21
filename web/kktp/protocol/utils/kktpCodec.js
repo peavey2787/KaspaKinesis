@@ -3,6 +3,7 @@ import { constructAAD } from "../integrity/aad.js";
 import { mailboxMessageValidator } from "../integrity/validator.js";
 import { canonicalize } from "../integrity/canonical.js";
 import { bytesToHex, hexToBytes, normalizeKey } from "../../core/conversions.js";
+import { getRandomBytesSync } from "../../core/randomBytes.js";
 import { xchacha20poly1305 } from "https://esm.sh/@noble/ciphers/chacha";
 
 /**
@@ -11,8 +12,8 @@ import { xchacha20poly1305 } from "https://esm.sh/@noble/ciphers/chacha";
 export function pack(kktpState, plaintext, direction, seq) {
   const { sessionKey, mailboxId, sid } = kktpState;
 
-  // 1. Section 4 & 6.6: Generate a 192-bit (24-byte) CSPRNG Nonce
-  const nonceBytes = crypto.getRandomValues(new Uint8Array(24));
+  // 1. Section 4 & 6.6: Generate a 192-bit (24-byte) nonce from VRF sync buffer
+  const nonceBytes = getRandomBytesSync(24);
   const nonceHex = bytesToHex(nonceBytes);
 
   // 2. Section 6.6: Construct AAD

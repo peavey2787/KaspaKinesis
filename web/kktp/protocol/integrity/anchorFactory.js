@@ -1,4 +1,5 @@
 import { bytesToHex, hexToBytes } from "../../core/conversions.js";
+import { generateSecureId } from "../utils/secureId.js";
 import { constructAAD } from "./aad.js";
 import { xchacha20poly1305 } from "https://esm.sh/v135/@noble/ciphers/chacha";
 import { blake2b } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
@@ -48,27 +49,9 @@ export class AnchorFactory {
    * Per §6.1: VRF is optional
    */
   async createDiscovery({ meta, sig, dh }) {
-    let sid = null;
+    const sid = await generateSecureId(this._adapter, sig.publicKey);
 
-    // 1. Primary: Full VRF Randomness
-    try {
-      const vrfHex = await this._adapter.generateFullRandomness();
-      if (vrfHex) sid = this._finalizeSid(vrfHex, sig.publicKey);
-    } catch {
-      /* move to next tier */
-    }
-
-    // 2. Secondary: Partial VRF
-    if (!sid) {
-      try {
-        const vrfHex = await this._adapter.generatePartialRandomness();
-        if (vrfHex) sid = this._finalizeSid(vrfHex, sig.publicKey);
-      } catch {
-        throw new Error("Failed to create discovery anchor: " + e.message);
-      }
-    }
-
-    // 1. Build the base object with null VRF placeholders
+    // Build the base object with null VRF placeholders
     // Normalize meta and preserve lobby fields if present
     const normalizedMeta = {
       game: meta.game || "Unknown",
@@ -168,7 +151,7 @@ export class AnchorFactory {
     const messageInfo = new TextEncoder().encode(`msg-${direction}-${seq}`);
     const messageKey = await this._deriveMessageKey(sessionKey, messageInfo);
 
-    const nonce = window.crypto.getRandomValues(new Uint8Array(24));
+    const nonce = await this._adapter.getRandomBytes(24);
     const aad = constructAAD(mailboxId, direction, seq);
 
     // xchacha20poly1305 is the 2026 standard for high-speed P2P encryption
@@ -204,17 +187,6 @@ export class AnchorFactory {
       reason: reason,
     };
     return anchor;
-  }
-
-  /**
-   * Internal helper to ensure every SID is uniquely bound to the player's identity
-   * and formatted correctly for the Kaspa Kinesis protocol.
-   */
-  _finalizeSid(rawEntropy, publicKey) {
-    const combined = `${rawEntropy.toLowerCase()}-${publicKey.toLowerCase()}`;
-    return bytesToHex(
-      blake2b(new TextEncoder().encode(combined), { dkLen: 32 }),
-    ).toLowerCase();
   }
 
   /**

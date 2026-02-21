@@ -215,6 +215,18 @@ export class KaspaAdapter {
   }
 
   /**
+   * Wait until at least n Kaspa blocks are in the VRF buffer (call after initVRF, before refillRandomBuffer).
+   * @param {number} [n=1] - Minimum blocks (1 = first block)
+   * @param {number} [timeoutMs=15000] - Max wait in ms
+   * @returns {Promise<void>}
+   */
+  async waitForKaspaBlocks(n = 1, timeoutMs = 15000) {
+    if (typeof this._portal.waitForKaspaBlocks === "function") {
+      await this._portal.waitForKaspaBlocks(n, timeoutMs);
+    }
+  }
+
+  /**
    * Generate high-quality randomness from QRNG, Bitcoin, and Kaspa.
    * @returns {Promise<string>} 64-character hex string
    */
@@ -229,6 +241,15 @@ export class KaspaAdapter {
    */
   async generatePartialRandomness() {
     return await this._portal.generatePartialRandomness();
+  }
+
+  /**
+   * Get n random bytes from VRF pipeline. For nonces, group keys, etc.
+   * @param {number} n - Number of bytes (e.g. 24 or 32)
+   * @returns {Promise<Uint8Array>}
+   */
+  async getRandomBytes(n) {
+    return await this._portal.getRandomBytes(n);
   }
 
   /**

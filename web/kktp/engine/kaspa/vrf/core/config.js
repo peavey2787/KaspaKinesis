@@ -17,4 +17,15 @@ export const CONFIG = {
   // API call throttling (ms)
   BTC_API_THROTTLE: 2000, // 2 seconds between calls
   QRNG_API_THROTTLE: 60000, // 1 minute between calls
+
+  // BTC proxy base URL (e.g. same-origin). Set by app at init; do not read location in library.
+  btcProxyBaseUrl: null,
 };
+
+/**
+ * Set base URL for BTC block proxy (e.g. window.location.origin in app).
+ * @param {string|null} url
+ */
+export function setBtcProxyBaseUrl(url) {
+  CONFIG.btcProxyBaseUrl = url ?? null;
+}
