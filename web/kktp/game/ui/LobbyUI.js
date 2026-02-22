@@ -12,6 +12,7 @@
 import { EventEmitter } from '../core/EventEmitter.js';
 import { Logger } from '../core/Logger.js';
 import { COLORS } from '../core/Constants.js';
+import { copyTextToClipboard } from './copyToClipboard.js';
 import { PreparingOverlay } from './gameHud/components/PreparingOverlay.js';
 
 const log = Logger.create('LobbyUI');
@@ -681,8 +682,9 @@ export class LobbyUI extends EventEmitter {
       copyBtn.addEventListener('mouseleave', () => {
         if (!copyBtn.dataset.copied) copyBtn.style.background = `${COLORS.PRIMARY_HEX}30`;
       });
-      copyBtn.addEventListener('click', () => {
-        navigator.clipboard?.writeText(codeToShow).then(() => {
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await copyTextToClipboard(codeToShow);
           copyBtn.dataset.copied = '1';
           copyBtn.innerHTML = '&#10003; Copied!';
           copyBtn.style.background = `${COLORS.INTEGRITY_GREEN}40`;
@@ -693,7 +695,18 @@ export class LobbyUI extends EventEmitter {
             copyBtn.style.background = `${COLORS.PRIMARY_HEX}30`;
             copyBtn.style.borderColor = COLORS.PRIMARY_HEX;
           }, 2000);
-        });
+        } catch (err) {
+          log.error('Failed to copy join code', err);
+          const originalHtml = copyBtn.innerHTML;
+          copyBtn.innerHTML = 'Copy failed';
+          copyBtn.style.background = `${COLORS.INTEGRITY_RED}30`;
+          copyBtn.style.borderColor = COLORS.INTEGRITY_RED;
+          setTimeout(() => {
+            copyBtn.innerHTML = originalHtml;
+            copyBtn.style.background = `${COLORS.PRIMARY_HEX}30`;
+            copyBtn.style.borderColor = COLORS.PRIMARY_HEX;
+          }, 1500);
+        }
       });
       codeRow.appendChild(copyBtn);
 

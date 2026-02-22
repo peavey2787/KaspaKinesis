@@ -302,6 +302,7 @@ export class GameFacade extends EventEmitter {
    * @param {string} [displayName] - Your display name
    */
   async joinLobby(lobbyDiscovery, displayName) {
+    this.stopLobbySearch();
     this._menuPresenter.showLobbyCreating();
     this._readyStates.clear();
 
@@ -336,6 +337,7 @@ export class GameFacade extends EventEmitter {
    */
   async joinLobbyByCode(joinCode, displayName) {
     log.info('Joining lobby by code', { joinCode: joinCode.substring(0, 16) + '...' });
+    this.stopLobbySearch();
     this._menuPresenter.showLobbyCreating();
     this._readyStates.clear();
 

@@ -10,6 +10,7 @@
 import { EventEmitter } from "../core/EventEmitter.js";
 import { Logger } from "../core/Logger.js";
 import { COLORS, UI } from "../core/Constants.js";
+import { copyTextToClipboard } from "./copyToClipboard.js";
 
 const log = Logger.create("WalletModal");
 
@@ -660,21 +661,7 @@ export class WalletModal extends EventEmitter {
     }
 
     try {
-      // Modern API (works on HTTPS and localhost)
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        // Fallback for older browsers / mobile
-        const textarea = document.createElement("textarea");
-        textarea.value = text;
-        textarea.style.cssText =
-          "position: fixed; left: -9999px; top: -9999px;";
-        document.body.appendChild(textarea);
-        textarea.focus();
-        textarea.select();
-        document.execCommand("copy");
-        document.body.removeChild(textarea);
-      }
+      await copyTextToClipboard(text);
 
       // Visual feedback
       const originalText = button.innerHTML;
