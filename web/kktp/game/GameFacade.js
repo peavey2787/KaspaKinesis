@@ -217,7 +217,10 @@ export class GameFacade extends EventEmitter {
     await this._audioManager.loadMusic();
     await this._audioManager.resume();
 
-    this._menuPresenter.showLobbyBrowser();
+    this._menuPresenter.showLobbyBrowser({
+      getEntropyPoolStatus: () =>
+        this._kkGameEngine?.getEntropyPoolStatus?.() ?? { ready: true },
+    });
   }
 
   /**
@@ -732,6 +735,12 @@ export class GameFacade extends EventEmitter {
     // ─── Lobby Lifecycle Events ──────────────────────────────────
     this._lobbyController.on(LobbyEvent.LOBBY_FOUND, (lobby) => {
       this._menuPresenter.addDiscoveredLobby(lobby);
+    });
+
+    this._lobbyController.on(LobbyEvent.LOBBY_STATE_UPDATED, ({ state, lobby }) => {
+      if (state === 'MEMBER') {
+        this._menuPresenter.updateLobbyPlayers(this._lobbyController.players);
+      }
     });
 
     this._lobbyController.on(LobbyEvent.CHAT_MESSAGE, (msg) => {

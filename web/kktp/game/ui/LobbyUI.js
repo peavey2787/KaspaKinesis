@@ -59,7 +59,7 @@ export class LobbyUI extends EventEmitter {
     } catch { /* localStorage unavailable */ }
     this._creatingOverlay = null;
     this._preparingOverlay = new PreparingOverlay();
-    
+    this._getEntropyPoolStatus = null;
     this._visible = false;
   }
 
@@ -101,8 +101,10 @@ export class LobbyUI extends EventEmitter {
 
   /**
    * Show lobby browser with create/search functionality
+   * @param {Object} [options] - Optional. getEntropyPoolStatus: () => ({ ready, bufferLength }) to gate Join buttons
    */
-  showBrowser() {
+  showBrowser(options = {}) {
+    this._getEntropyPoolStatus = options.getEntropyPoolStatus ?? null;
     this._foundLobbies.clear();
     this._createBrowserView();
     this._show();
@@ -486,16 +488,29 @@ export class LobbyUI extends EventEmitter {
     `;
     joinCodeRow.appendChild(joinCodeInput);
 
+    const entropyStatus = this._getEntropyPoolStatus?.() ?? { ready: true };
     const joinCodeBtn = this._createButton('JOIN', COLORS.ACCENT_HEX);
     joinCodeBtn.style.padding = '0.75rem 1.5rem';
+    if (!entropyStatus.ready) {
+      joinCodeBtn.disabled = true;
+      joinCodeBtn.title = 'Preparing… Please wait a moment.';
+      joinCodeBtn.style.opacity = '0.6';
+      joinCodeBtn.style.cursor = 'not-allowed';
+    }
     joinCodeBtn.addEventListener('click', () => {
+      if (joinCodeBtn.disabled) return;
       const code = joinCodeInput.value.trim();
       if (!code) return;
       this.emit(LobbyUIEvent.JOIN_BY_CODE, code);
     });
     joinCodeRow.appendChild(joinCodeBtn);
-
     joinCodeSection.appendChild(joinCodeRow);
+    if (!entropyStatus.ready) {
+      const preparingHint = document.createElement('div');
+      preparingHint.style.cssText = `color: ${COLORS.TEXT_SECONDARY}; font-size: 0.8rem; margin-top: 0.25rem;`;
+      preparingHint.textContent = 'Preparing… Please wait a moment.';
+      joinCodeSection.appendChild(preparingHint);
+    }
     content.appendChild(joinCodeSection);
     
     // ═══════════════════════════════════════════════════════════════
@@ -899,7 +914,9 @@ export class LobbyUI extends EventEmitter {
       item.style.background = `${COLORS.UI_PANEL}40`;
     });
     
+    const entropyReady = (this._getEntropyPoolStatus?.() ?? { ready: true }).ready;
     item.addEventListener('click', () => {
+      if (!entropyReady) return;
       this.emit(LobbyUIEvent.JOIN_LOBBY, lobby);
     });
     
@@ -927,6 +944,17 @@ export class LobbyUI extends EventEmitter {
       font-size: 0.8rem;
       font-weight: bold;
     `;
+    if (!entropyReady) {
+      joinBtn.disabled = true;
+      joinBtn.title = 'Preparing… Please wait a moment.';
+      joinBtn.style.opacity = '0.6';
+      joinBtn.style.cursor = 'not-allowed';
+    }
+    joinBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!entropyReady || joinBtn.disabled) return;
+      this.emit(LobbyUIEvent.JOIN_LOBBY, lobby);
+    });
     item.appendChild(joinBtn);
     
     return item;

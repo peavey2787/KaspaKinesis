@@ -36,6 +36,15 @@ export class LobbyFacade {
     return await this._manager.leaveLobby(reason);
   }
 
+  /**
+   * Cancel an in-progress join (e.g. after host timeout).
+   * Clears pending join state and subscriptions; does not send leave message.
+   * @param {string} [reason] - Optional reason for logging
+   */
+  cancelJoin(reason) {
+    this._manager.cancelJoin(reason);
+  }
+
   async closeLobby(reason) {
     return await this._manager.closeLobby(reason);
   }

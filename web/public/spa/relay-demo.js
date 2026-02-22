@@ -39033,6 +39033,13 @@ async function refillRandomBuffer() {
   }
 }
 __name(refillRandomBuffer, "refillRandomBuffer");
+function getEntropyPoolStatus() {
+  return {
+    ready: _buffer.length >= BUFFER_THRESHOLD,
+    bufferLength: _buffer.length
+  };
+}
+__name(getEntropyPoolStatus, "getEntropyPoolStatus");
 
 // kktp/protocol/utils/kktpCodec.js
 import { xchacha20poly1305 } from "https://esm.sh/@noble/ciphers/chacha";
@@ -44474,6 +44481,23 @@ var _LobbyManager = class _LobbyManager {
     return exportMemberList(this._ctx);
   }
   // ─────────────────────────────────────────────────────────────
+  // Cancel join (JOINING → IDLE without sending leave)
+  // ─────────────────────────────────────────────────────────────
+  /**
+   * Cancel an in-progress join (e.g. after host timeout).
+   * Clears _pendingJoin and subscriptions; does not send leave message.
+   * No-op if not in JOINING state.
+   * @param {string} [reason] - Optional reason for logging
+   */
+  cancelJoin(reason = "join-cancelled") {
+    if (this._ctx.state !== LOBBY_STATES.JOINING) return;
+    log36.info("KKTP Lobby: Cancelling join", {
+      reason,
+      mailboxId: this._pendingJoin?.dmMailboxId?.slice(0, 12)
+    });
+    this._cleanup();
+  }
+  // ─────────────────────────────────────────────────────────────
   // Cleanup
   // ─────────────────────────────────────────────────────────────
   _cleanup() {
@@ -44510,6 +44534,14 @@ var _LobbyFacade = class _LobbyFacade {
   }
   async leaveLobby(reason) {
     return await this._manager.leaveLobby(reason);
+  }
+  /**
+   * Cancel an in-progress join (e.g. after host timeout).
+   * Clears pending join state and subscriptions; does not send leave message.
+   * @param {string} [reason] - Optional reason for logging
+   */
+  cancelJoin(reason) {
+    this._manager.cancelJoin(reason);
   }
   async closeLobby(reason) {
     return await this._manager.closeLobby(reason);
@@ -45604,16 +45636,44 @@ var _KKGameEngine = class _KKGameEngine {
     this._ensureReady();
     this._ensureNotShuttingDown();
     this._ensureLobby();
-    const result = await this._withTimeout(
-      this._lobby.joinLobby(lobbyOrCode, displayName),
-      TIMEOUTS.LOBBY_JOIN,
-      "Lobby join timed out"
-    );
-    return {
-      success: true,
-      lobbyId: this._lobby.getGroupMailboxId(),
-      ...result
-    };
+    const poolStatus = getEntropyPoolStatus();
+    if (!poolStatus.ready) {
+      throw new Error(
+        "Entropy not ready. Please wait a moment and try again."
+      );
+    }
+    try {
+      const result = await this._withTimeout(
+        (async () => {
+          const res = await this._lobby.joinLobby(lobbyOrCode, displayName);
+          if (res.pending) {
+            const joined = await this._waitForLobbyState(
+              LOBBY_STATES.MEMBER,
+              35e3
+            );
+            if (!joined) {
+              this._lobby.cancelJoin("join-timeout");
+              throw new Error(
+                "Lobby join timed out. The host may not have accepted."
+              );
+            }
+          }
+          return res;
+        })(),
+        TIMEOUTS.LOBBY_JOIN,
+        "Lobby join timed out"
+      );
+      return {
+        success: true,
+        lobbyId: this._lobby.getGroupMailboxId(),
+        ...result
+      };
+    } catch (err) {
+      if (this._lobby?.currentState === LOBBY_STATES.JOINING) {
+        this._lobby.cancelJoin("join-timeout");
+      }
+      throw err;
+    }
   }
   /**
    * Discover lobbies with a callback.
@@ -45727,6 +45787,13 @@ var _KKGameEngine = class _KKGameEngine {
    */
   get lobbyInfo() {
     return this._lobby?.lobbyInfo ?? null;
+  }
+  /**
+   * Get entropy pool status (non-consuming). Use to gate Join button in UI.
+   * @returns {{ ready: boolean, bufferLength: number }}
+   */
+  getEntropyPoolStatus() {
+    return getEntropyPoolStatus();
   }
   // ═══════════════════════════════════════════════════════════════
   // WALLET - Balance and address info

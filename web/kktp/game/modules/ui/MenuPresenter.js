@@ -86,11 +86,12 @@ export class MenuPresenter extends EventEmitter {
 
   /**
    * Show lobby browser
+   * @param {Object} [options] - Optional. getEntropyPoolStatus: () => ({ ready, bufferLength }) for Join button gating
    */
-  showLobbyBrowser() {
+  showLobbyBrowser(options = {}) {
     globalState.uiState = UIState.LOBBY;
     this._mainMenu.hide();
-    this._lobbyUI.showBrowser();
+    this._lobbyUI.showBrowser(options);
   }
 
   /**

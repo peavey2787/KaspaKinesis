@@ -968,6 +968,25 @@ export class LobbyManager {
   }
 
   // ─────────────────────────────────────────────────────────────
+  // Cancel join (JOINING → IDLE without sending leave)
+  // ─────────────────────────────────────────────────────────────
+
+  /**
+   * Cancel an in-progress join (e.g. after host timeout).
+   * Clears _pendingJoin and subscriptions; does not send leave message.
+   * No-op if not in JOINING state.
+   * @param {string} [reason] - Optional reason for logging
+   */
+  cancelJoin(reason = "join-cancelled") {
+    if (this._ctx.state !== LOBBY_STATES.JOINING) return;
+    log.info("KKTP Lobby: Cancelling join", {
+      reason,
+      mailboxId: this._pendingJoin?.dmMailboxId?.slice(0, 12),
+    });
+    this._cleanup();
+  }
+
+  // ─────────────────────────────────────────────────────────────
   // Cleanup
   // ─────────────────────────────────────────────────────────────
 

@@ -95,3 +95,15 @@ export async function refillRandomBuffer() {
     );
   }
 }
+
+/**
+ * Get entropy pool status without consuming bytes.
+ * Use to gate UI (e.g. disable Join until ready) or fail fast before join.
+ * @returns {{ ready: boolean, bufferLength: number }}
+ */
+export function getEntropyPoolStatus() {
+  return {
+    ready: _buffer.length >= BUFFER_THRESHOLD,
+    bufferLength: _buffer.length,
+  };
+}

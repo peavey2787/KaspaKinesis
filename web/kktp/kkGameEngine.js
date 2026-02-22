@@ -55,6 +55,7 @@ import { BLOCKCHAIN } from "./core/constants.js";
 import {
   setRandomBytesProvider,
   refillRandomBuffer,
+  getEntropyPoolStatus,
 } from "./core/randomBytes.js";
 
 const log = Logger.create(LogModule.kktp.kkGameEngine);
@@ -1214,16 +1215,45 @@ export class KKGameEngine {
     this._ensureNotShuttingDown();
     this._ensureLobby();
 
-    const result = await this._withTimeout(
-      this._lobby.joinLobby(lobbyOrCode, displayName),
-      TIMEOUTS.LOBBY_JOIN,
-      "Lobby join timed out"
-    );
-    return {
-      success: true,
-      lobbyId: this._lobby.getGroupMailboxId(),
-      ...result,
-    };
+    const poolStatus = getEntropyPoolStatus();
+    if (!poolStatus.ready) {
+      throw new Error(
+        "Entropy not ready. Please wait a moment and try again."
+      );
+    }
+
+    try {
+      const result = await this._withTimeout(
+        (async () => {
+          const res = await this._lobby.joinLobby(lobbyOrCode, displayName);
+          if (res.pending) {
+            const joined = await this._waitForLobbyState(
+              LOBBY_STATES.MEMBER,
+              35000
+            );
+            if (!joined) {
+              this._lobby.cancelJoin("join-timeout");
+              throw new Error(
+                "Lobby join timed out. The host may not have accepted."
+              );
+            }
+          }
+          return res;
+        })(),
+        TIMEOUTS.LOBBY_JOIN,
+        "Lobby join timed out"
+      );
+      return {
+        success: true,
+        lobbyId: this._lobby.getGroupMailboxId(),
+        ...result,
+      };
+    } catch (err) {
+      if (this._lobby?.currentState === LOBBY_STATES.JOINING) {
+        this._lobby.cancelJoin("join-timeout");
+      }
+      throw err;
+    }
   }
 
   /**
@@ -1355,6 +1385,14 @@ export class KKGameEngine {
    */
   get lobbyInfo() {
     return this._lobby?.lobbyInfo ?? null;
+  }
+
+  /**
+   * Get entropy pool status (non-consuming). Use to gate Join button in UI.
+   * @returns {{ ready: boolean, bufferLength: number }}
+   */
+  getEntropyPoolStatus() {
+    return getEntropyPoolStatus();
   }
 
   // ═══════════════════════════════════════════════════════════════

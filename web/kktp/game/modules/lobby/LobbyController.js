@@ -21,6 +21,7 @@ export const LobbyEvent = Object.freeze({
   LOBBY_CREATED: 'lobbyCreated',
   LOBBY_JOINED: 'lobbyJoined',
   LOBBY_LEFT: 'lobbyLeft',
+  LOBBY_STATE_UPDATED: 'lobbyStateUpdated',
   LOBBY_FOUND: 'lobbyFound',
   PLAYER_JOINED: 'playerJoined',
   PLAYER_LEFT: 'playerLeft',
@@ -368,9 +369,12 @@ export class LobbyController extends EventEmitter {
       this.emit(LobbyEvent.PLAYER_LEFT, member);
     });
 
-    this._kkGameEngine.on(GameEvent.LOBBY_UPDATED, (lobby) => {
-      log.info('Lobby updated', lobby);
-      // Optionally emit a LOBBY_UPDATED event if needed
+    this._kkGameEngine.on(GameEvent.LOBBY_UPDATED, (data) => {
+      log.info('Lobby updated', data);
+      this.emit(LobbyEvent.LOBBY_STATE_UPDATED, {
+        state: data?.state,
+        lobby: data?.lobby ?? null,
+      });
     });
 
     this._kkGameEngine.on(GameEvent.LOBBY_CLOSED, (reason) => {
