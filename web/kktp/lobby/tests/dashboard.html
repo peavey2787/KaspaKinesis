@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>KKTP Lobby Live Test (Two-Peer)</title>
+  <style>
+    body {
+      background: #181617;
+      color: #49eacb;
+      font-family: 'Segoe UI', Arial, sans-serif;
+      margin: 0;
+      min-height: 100vh;
+    }
+    .dashboard-container {
+      margin: 2.5rem auto;
+      padding: 2rem 1.5rem;
+      background: #2d292a;
+      border-radius: 10px;
+      box-shadow: 0 2px 12px #00000044;
+      max-width: 560px;
+      text-align: center;
+    }
+    h1 {
+      color: #49eacb;
+      margin-bottom: 1em;
+      font-size: 1.6em;
+      letter-spacing: 1px;
+    }
+    .section {
+      text-align: left;
+      margin: 1.2em 0;
+      padding: 0.8em;
+      background: #232223;
+      border-radius: 8px;
+      border: 1px solid #3d393a;
+    }
+    .section-title {
+      font-weight: 600;
+      margin-bottom: 0.5em;
+      color: #49eacb;
+    }
+    .role-row {
+      display: flex;
+      gap: 1em;
+      margin-bottom: 0.5em;
+    }
+    .role-row label {
+      display: flex;
+      align-items: center;
+      gap: 0.4em;
+      cursor: pointer;
+    }
+    .role-row input[type="radio"] {
+      accent-color: #49eacb;
+    }
+    input[type="password"],
+    input[type="text"],
+    select {
+      background: #181617;
+      color: #49eacb;
+      border: 1.5px solid #49eacb;
+      border-radius: 5px;
+      padding: 0.5em 0.7em;
+      font-size: 1em;
+      min-width: 200px;
+    }
+    input::placeholder {
+      color: #49eacb66;
+    }
+    button {
+      background: #232223;
+      color: #49eacb;
+      border: 1.5px solid #49eacb;
+      border-radius: 5px;
+      padding: 0.6em 1.2em;
+      font-size: 1em;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.2s, color 0.2s, border-color 0.2s;
+      margin: 0.2em 0.2em 0.2em 0;
+    }
+    button:hover, button:focus {
+      background: #49eacb;
+      color: #232223;
+      border-color: #7fffd4;
+      outline: none;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .funding-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5em;
+      margin: 0.4em 0;
+    }
+    .address-text {
+      font-family: 'Fira Mono', Consolas, monospace;
+      font-size: 0.9em;
+      word-break: break-all;
+      color: #d4d4d4;
+    }
+    .copy-feedback {
+      color: #27ae60;
+      font-size: 0.9em;
+      margin-left: 0.3em;
+      display: none;
+    }
+    .copy-feedback.show {
+      display: inline;
+    }
+    a.faucet-link {
+      color: #49eacb;
+      text-decoration: underline;
+    }
+    a.faucet-link:hover {
+      color: #7fffd4;
+    }
+    .instructions {
+      white-space: pre-line;
+      line-height: 1.5;
+      color: #d4d4d4;
+      font-size: 0.95em;
+      margin: 0.5em 0;
+    }
+    .state-badge {
+      display: inline-block;
+      background: #181617;
+      border: 1px solid #49eacb;
+      border-radius: 999px;
+      padding: 0.25em 0.7em;
+      font-size: 0.9em;
+      margin-bottom: 0.5em;
+    }
+    #log-container {
+      background: #181617;
+      color: #d4d4d4;
+      padding: 12px 10px 12px 18px;
+      font-family: 'Fira Mono', 'Consolas', monospace;
+      height: 240px;
+      overflow-y: auto;
+      border-radius: 8px;
+      margin: 1em auto 0 auto;
+      max-width: 100%;
+      box-shadow: 0 2px 8px #00000033;
+      font-size: 0.9em;
+      border: 1.5px solid #232223;
+    }
+    .log-entry {
+      margin-bottom: 4px;
+      border-left: 3px solid #555;
+      padding-left: 8px;
+      font-size: 0.9em;
+    }
+    .hidden {
+      display: none !important;
+    }
+    .loading-overlay {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 0.6rem;
+      margin: 0.5em 0;
+      padding: 0.5rem;
+      background: #232223;
+      border-radius: 8px;
+      border: 1px solid #49eacb;
+    }
+    .loading-overlay.show {
+      display: flex;
+    }
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid #49eacb55;
+      border-top-color: #49eacb;
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    code {
+      background: #181617;
+      padding: 0.15em 0.4em;
+      border-radius: 4px;
+      font-size: 0.9em;
+    }
+    @media (max-width: 600px) {
+      .dashboard-container { max-width: 98vw; font-size: 0.98em; }
+      #log-container { height: 180px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="dashboard-container">
+    <h1>KKTP Lobby Live Test (Two-Peer)</h1>
+    <p style="color: #d4d4d4; font-size: 0.95em; margin-bottom: 1em;">Open this page in two browser instances (or two profiles). One as Host, one as Joiner. Fund both wallets, then follow the steps.</p>
+
+    <div class="section">
+      <div class="section-title">Role</div>
+      <div class="role-row">
+        <label><input type="radio" name="role" value="host" checked> Host</label>
+        <label><input type="radio" name="role" value="joiner"> Joiner</label>
+      </div>
+    </div>
+
+    <div id="init-section" class="section">
+      <div class="section-title">Initialize</div>
+      <p style="color: #d4d4d4; font-size: 0.9em; margin: 0.4em 0;">Use an existing wallet or create one (e.g. <code>lobby-host</code> / <code>lobby-joiner</code> for the two-peer test).</p>
+      <div class="funding-row">
+        <label>Wallet:</label>
+        <select id="wallet-select">
+          <option value="">-- Load wallets first --</option>
+        </select>
+        <button type="button" id="btn-load-wallets">Load wallets</button>
+      </div>
+      <div class="funding-row">
+        <label>Password:</label>
+        <input type="password" id="password-input" placeholder="Wallet password" autocomplete="current-password" />
+      </div>
+      <div class="funding-row">
+        <button type="button" id="btn-init">Initialize (existing wallet)</button>
+        <div id="init-loading" class="loading-overlay">
+          <div class="spinner"></div>
+          <span>Initializing...</span>
+        </div>
+      </div>
+      <div style="margin-top: 1em; padding-top: 0.8em; border-top: 1px solid #3d393a;">
+        <div class="section-title" style="margin-bottom: 0.4em;">Create new wallet</div>
+        <div class="funding-row">
+          <label>New wallet name:</label>
+          <input type="text" id="new-wallet-name" placeholder="e.g. lobby-host or lobby-joiner" autocomplete="off" style="min-width: 180px;" />
+        </div>
+        <div class="funding-row">
+          <label>Password:</label>
+          <input type="password" id="new-wallet-password" placeholder="Choose a password" autocomplete="new-password" />
+        </div>
+        <div class="funding-row">
+          <button type="button" id="btn-create-wallet">Create and initialize</button>
+          <div id="create-wallet-loading" class="loading-overlay">
+            <div class="spinner"></div>
+            <span>Creating wallet...</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="funding-section" class="section hidden">
+      <div class="section-title">Funding (testnet-10)</div>
+      <div class="funding-row">
+        <span>Balance:</span>
+        <strong id="balance-display">0 KAS</strong>
+      </div>
+      <div class="funding-row">
+        <span class="address-text" id="address-display">--</span>
+        <button type="button" id="btn-copy-address">Copy address</button>
+        <span id="copy-address-feedback" class="copy-feedback">Copied!</span>
+      </div>
+      <div class="funding-row">
+        <a id="faucet-link" href="https://faucet-tn10.kaspanet.io/" target="_blank" rel="noopener noreferrer" class="faucet-link">Fund on testnet-10</a>
+      </div>
+    </div>
+
+    <div id="instructions-section" class="section hidden">
+      <div class="section-title">What to do</div>
+      <div class="instructions" id="instructions-text"></div>
+    </div>
+
+    <div id="state-section" class="section hidden">
+      <div class="section-title">Lobby state</div>
+      <div><span class="state-badge" id="state-badge">IDLE</span></div>
+    </div>
+
+    <div id="actions-section" class="section hidden">
+      <div class="section-title">Actions</div>
+      <div id="host-actions" class="hidden">
+        <button type="button" id="btn-create-lobby">Create Lobby</button>
+        <div id="join-code-area" class="hidden" style="margin-top: 0.6em;">
+          <div class="funding-row">
+            <span>Join code:</span>
+            <input type="text" id="join-code-display" readonly style="min-width: 280px;" />
+            <button type="button" id="btn-copy-join-code">Copy join code</button>
+            <span id="copy-join-feedback" class="copy-feedback">Copied!</span>
+          </div>
+        </div>
+      </div>
+      <div id="joiner-actions" class="hidden">
+        <div class="funding-row">
+          <input type="text" id="join-code-input" placeholder="Paste join code from Host" style="flex: 1; min-width: 0;" />
+          <button type="button" id="btn-join-lobby">Join Lobby</button>
+        </div>
+      </div>
+      <div id="leave-area" class="hidden" style="margin-top: 0.5em;">
+        <button type="button" id="btn-leave-lobby">Leave Lobby</button>
+        <button type="button" id="btn-close-lobby" class="hidden">Close Lobby</button>
+      </div>
+    </div>
+
+    <div id="loading-actions" class="loading-overlay hidden">
+      <div class="spinner"></div>
+      <span id="loading-actions-text">Working...</span>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Log</div>
+      <div id="log-container"></div>
+    </div>
+  </div>
+  <script type="module">
+    import { KKGameEngine } from "../../kkGameEngine.js";
+    import { getInstructions } from "./liveTestSteps.js";
+
+    const FAUCET_URL = "https://faucet-tn10.kaspanet.io/";
+    const BALANCE_POLL_MS = 6000;
+
+    let engine = null;
+    let balancePollTimer = null;
+    let lastJoinCode = null;
+
+    const logContainer = document.getElementById("log-container");
+    const initSection = document.getElementById("init-section");
+    const fundingSection = document.getElementById("funding-section");
+    const instructionsSection = document.getElementById("instructions-section");
+    const stateSection = document.getElementById("state-section");
+    const actionsSection = document.getElementById("actions-section");
+    const walletSelect = document.getElementById("wallet-select");
+    const passwordInput = document.getElementById("password-input");
+    const balanceDisplay = document.getElementById("balance-display");
+    const addressDisplay = document.getElementById("address-display");
+    const instructionsText = document.getElementById("instructions-text");
+    const stateBadge = document.getElementById("state-badge");
+    const hostActions = document.getElementById("host-actions");
+    const joinerActions = document.getElementById("joiner-actions");
+    const joinCodeArea = document.getElementById("join-code-area");
+    const joinCodeDisplay = document.getElementById("join-code-display");
+    const joinCodeInput = document.getElementById("join-code-input");
+    const leaveArea = document.getElementById("leave-area");
+    const btnCloseLobby = document.getElementById("btn-close-lobby");
+    const loadingActions = document.getElementById("loading-actions");
+    const loadingActionsText = document.getElementById("loading-actions-text");
+
+    function log(message, type = "info") {
+      const entry = document.createElement("div");
+      entry.className = "log-entry";
+      entry.textContent = message;
+      logContainer.appendChild(entry);
+      logContainer.scrollTop = logContainer.scrollHeight;
+    }
+
+    function getRole() {
+      const r = document.querySelector('input[name="role"]:checked');
+      return r ? r.value : "host";
+    }
+
+    function setUIReady(ready) {
+      if (ready) {
+        fundingSection.classList.remove("hidden");
+        instructionsSection.classList.remove("hidden");
+        stateSection.classList.remove("hidden");
+        actionsSection.classList.remove("hidden");
+        updateInstructions();
+        updateStateBadge();
+        updateActionVisibility();
+        startBalancePoll();
+      } else {
+        fundingSection.classList.add("hidden");
+        instructionsSection.classList.add("hidden");
+        stateSection.classList.add("hidden");
+        actionsSection.classList.add("hidden");
+        stopBalancePoll();
+      }
+    }
+
+    function updateInstructions() {
+      const role = getRole();
+      const state = engine ? engine.lobbyState : "IDLE";
+      const ready = !!engine;
+      instructionsText.textContent = getInstructions(role, state, ready);
+    }
+
+    function updateStateBadge() {
+      if (!engine) return;
+      const state = engine.lobbyState;
+      stateBadge.textContent = state || "IDLE";
+    }
+
+    function updateActionVisibility() {
+      const role = getRole();
+      const state = engine ? engine.lobbyState : "IDLE";
+      const inLobby = state === "HOSTING" || state === "MEMBER";
+
+      hostActions.classList.toggle("hidden", role !== "host");
+      joinerActions.classList.toggle("hidden", role !== "joiner");
+      leaveArea.classList.toggle("hidden", !inLobby);
+      btnCloseLobby.classList.toggle("hidden", role !== "host" || state !== "HOSTING");
+    }
+
+    async function refreshBalance() {
+      if (!engine) return;
+      try {
+        const kas = await engine.getBalance();
+        balanceDisplay.textContent = typeof kas === "number" ? kas.toFixed(8) + " KAS" : String(kas) + " KAS";
+      } catch (e) {
+        log("Balance refresh failed: " + (e?.message || e), "info");
+      }
+    }
+
+    function startBalancePoll() {
+      stopBalancePoll();
+      refreshBalance();
+      balancePollTimer = setInterval(refreshBalance, BALANCE_POLL_MS);
+    }
+
+    function stopBalancePoll() {
+      if (balancePollTimer) {
+        clearInterval(balancePollTimer);
+        balancePollTimer = null;
+      }
+    }
+
+    function showLoadingActions(show, text = "Working...") {
+      loadingActions.classList.toggle("hidden", !show);
+      loadingActionsText.textContent = text;
+    }
+
+    function copyFeedback(buttonId, feedbackId, showMs = 1500) {
+      const fb = document.getElementById(feedbackId);
+      if (fb) {
+        fb.classList.add("show");
+        setTimeout(() => fb.classList.remove("show"), showMs);
+      }
+    }
+
+    document.getElementById("btn-load-wallets").onclick = async () => {
+      try {
+        if (!engine) engine = new KKGameEngine();
+        const wallets = await engine.getAllWallets();
+        walletSelect.innerHTML = '<option value="">-- Select wallet --</option>';
+        (wallets || []).forEach((w) => {
+          const name = w.filename ?? w.title ?? w.name ?? "?";
+          const opt = document.createElement("option");
+          opt.value = name;
+          opt.textContent = name;
+          walletSelect.appendChild(opt);
+        });
+        log("Wallets loaded: " + (wallets?.length ?? 0));
+      } catch (e) {
+        log("Load wallets failed: " + (e?.message || e));
+      }
+    };
+
+    async function doInit(walletName, password, loadingEl, loadingLabel) {
+      if (!walletName || !password) return false;
+      if (!engine) engine = new KKGameEngine();
+      if (loadingEl) loadingEl.classList.add("show");
+      try {
+        await engine.init({ password, walletName, network: "testnet-10" });
+        addressDisplay.textContent = engine.address || "--";
+        document.getElementById("faucet-link").setAttribute("href", FAUCET_URL);
+        setUIReady(true);
+        if (engine.on) {
+          engine.on("lobbyUpdated", () => {
+            updateInstructions();
+            updateStateBadge();
+            updateActionVisibility();
+          });
+          engine.on("lobbyClosed", () => {
+            updateInstructions();
+            updateStateBadge();
+            updateActionVisibility();
+          });
+        }
+        log("Initialized. Address: " + (engine.address ? engine.address.slice(0, 20) + "..." : "--"));
+        return true;
+      } catch (e) {
+        log((loadingLabel || "Init") + " failed: " + (e?.message || e));
+        return false;
+      } finally {
+        if (loadingEl) loadingEl.classList.remove("show");
+      }
+    }
+
+    document.getElementById("btn-init").onclick = async () => {
+      const walletName = walletSelect.value?.trim();
+      const password = passwordInput.value;
+      if (!walletName || !password) {
+        log("Select a wallet and enter password.");
+        return;
+      }
+      await doInit(walletName, password, document.getElementById("init-loading"), "Init");
+    };
+
+    document.getElementById("btn-create-wallet").onclick = async () => {
+      const newNameInput = document.getElementById("new-wallet-name");
+      const newPassInput = document.getElementById("new-wallet-password");
+      const walletName = newNameInput?.value?.trim();
+      const password = newPassInput?.value;
+      if (!walletName || !password) {
+        log("Enter a new wallet name and password.");
+        return;
+      }
+      if (!/^[a-zA-Z0-9_-]+$/.test(walletName)) {
+        log("Wallet name can only contain letters, numbers, hyphens, and underscores.");
+        return;
+      }
+      const created = await doInit(
+        walletName,
+        password,
+        document.getElementById("create-wallet-loading"),
+        "Create wallet"
+      );
+      if (created) log("Wallet created: " + walletName);
+    };
+
+    document.getElementById("btn-copy-address").onclick = async () => {
+      const addr = engine?.address;
+      if (!addr) return;
+      try {
+        await navigator.clipboard.writeText(addr);
+        copyFeedback("btn-copy-address", "copy-address-feedback");
+      } catch (e) {
+        log("Copy failed: " + (e?.message || e));
+      }
+    };
+
+    document.getElementById("btn-copy-join-code").onclick = async () => {
+      const code = joinCodeDisplay.value || lastJoinCode;
+      if (!code) return;
+      try {
+        await navigator.clipboard.writeText(code);
+        copyFeedback("btn-copy-join-code", "copy-join-feedback");
+      } catch (e) {
+        log("Copy failed: " + (e?.message || e));
+      }
+    };
+
+    document.querySelectorAll('input[name="role"]').forEach((el) => {
+      el.addEventListener("change", () => {
+        updateInstructions();
+        updateActionVisibility();
+      });
+    });
+
+    document.getElementById("btn-create-lobby").onclick = async () => {
+      if (!engine) return;
+      showLoadingActions(true, "Creating lobby...");
+      try {
+        const result = await engine.createLobby({
+          lobbyName: "Live Test Lobby",
+          maxMembers: 4,
+          displayName: "Host",
+        });
+        lastJoinCode = result?.joinCode ?? "";
+        joinCodeDisplay.value = lastJoinCode;
+        joinCodeArea.classList.remove("hidden");
+        updateInstructions();
+        updateStateBadge();
+        updateActionVisibility();
+        log("Lobby created. Join code: " + lastJoinCode.slice(0, 24) + "...");
+      } catch (e) {
+        log("Create lobby failed: " + (e?.message || e));
+      } finally {
+        showLoadingActions(false);
+      }
+    };
+
+    document.getElementById("btn-join-lobby").onclick = async () => {
+      const code = joinCodeInput.value?.trim();
+      if (!code) {
+        log("Paste the join code first.");
+        return;
+      }
+      if (!engine) return;
+      showLoadingActions(true, "Joining...");
+      try {
+        const displayName = "Joiner-" + Math.random().toString(36).slice(2, 8);
+        await engine.joinLobby(code, displayName);
+        updateInstructions();
+        updateStateBadge();
+        updateActionVisibility();
+        log("Join requested. Waiting for host to accept...");
+      } catch (e) {
+        log("Join failed: " + (e?.message || e));
+      } finally {
+        showLoadingActions(false);
+      }
+    };
+
+    document.getElementById("btn-leave-lobby").onclick = async () => {
+      if (!engine) return;
+      showLoadingActions(true, "Leaving...");
+      try {
+        await engine.leaveLobby("user-left");
+        updateInstructions();
+        updateStateBadge();
+        updateActionVisibility();
+        log("Left lobby.");
+      } catch (e) {
+        log("Leave failed: " + (e?.message || e));
+      } finally {
+        showLoadingActions(false);
+      }
+    };
+
+    document.getElementById("btn-close-lobby").onclick = async () => {
+      if (!engine) return;
+      showLoadingActions(true, "Closing lobby...");
+      try {
+        await engine.closeLobby("host-closed");
+        updateInstructions();
+        updateStateBadge();
+        updateActionVisibility();
+        log("Lobby closed.");
+      } catch (e) {
+        log("Close lobby failed: " + (e?.message || e));
+      } finally {
+        showLoadingActions(false);
+      }
+    };
+
+    setInterval(() => {
+      if (engine) {
+        updateStateBadge();
+        updateActionVisibility();
+      }
+    }, 1500);
+  </script>
+</body>
+</html>

@@ -219,8 +219,16 @@ export class LobbyMessageHandler {
   }
 
   async _handleJoinResponse(dmMailboxId, msg) {
+    log.info("LobbyMessageHandler: handleJoinResponse started", {
+      dmMailboxId: dmMailboxId?.slice(0, 16),
+      accepted: msg?.accepted,
+      lobbyState: this.lobbyManager?.state,
+    });
     try {
       await this.lobbyManager.handleJoinResponse(dmMailboxId, msg);
+      log.info("LobbyMessageHandler: handleJoinResponse completed", {
+        newState: this.lobbyManager?.state,
+      });
     } catch (err) {
       log.error("LobbyMessageHandler: Failed to handle join response", err);
     }

@@ -50,6 +50,7 @@ import { LobbyFacade, LOBBY_STATES } from "./lobby/lobbyFacade.js";
 import { MoveEvent } from "./blockchain/moveProcessor.js";
 import { parseHeartbeatHex, enrichMoves } from "./blockchain/anchor/heartbeatParser.js";
 import { Logger, LogModule } from "./core/logger.js";
+import { hexToString } from "./core/conversions.js";
 import { BLOCKCHAIN } from "./core/constants.js";
 import {
   setRandomBytesProvider,
@@ -1341,6 +1342,14 @@ export class KKGameEngine {
   }
 
   /**
+   * Get current lobby state (IDLE, JOINING, HOSTING, MEMBER, CLOSED).
+   * @returns {string}
+   */
+  get lobbyState() {
+    return this._lobby?.currentState ?? "IDLE";
+  }
+
+  /**
    * Get current lobby info.
    * @returns {Object|null}
    */
@@ -2026,7 +2035,24 @@ export class KKGameEngine {
       }
 
       // ── 2. Fall through to KKTP text protocol ──
-      const rawPayload = match?.decodedPayload || hexPayload;
+      let rawPayload = match?.decodedPayload || hexPayload;
+      if (!rawPayload || typeof rawPayload !== "string") return;
+
+      // If payload looks like hex (e.g. decodedPayload was stripped by indexer/cache), decode it so lobby DM messages (e.g. join response) parse correctly
+      if (
+        !rawPayload.startsWith("KKTP:") &&
+        match?.payload &&
+        typeof match.payload === "string" &&
+        match.payload.length >= 2 &&
+        match.payload.length % 2 === 0 &&
+        /^[0-9a-fA-F]*$/.test(match.payload)
+      ) {
+        try {
+          rawPayload = hexToString(match.payload);
+        } catch (e) {
+          log.debug("KKGameEngine: Hex decode of payload failed", { error: e?.message });
+        }
+      }
       if (!rawPayload || typeof rawPayload !== "string") return;
 
       if (rawPayload.startsWith("KKTP:GROUP:")) {
@@ -2047,6 +2073,13 @@ export class KKGameEngine {
         !this._lobby ||
         !event.mailboxId
       ) {
+        if (rawPayload.startsWith("KKTP:") && this._lobby) {
+          log.debug("KKGameEngine: DM payload not delivered to lobby", {
+            eventType: event?.type ?? "null",
+            mailboxId: event?.mailboxId,
+            messageIgnored: event?.type === "message_ignored",
+          });
+        }
         return;
       }
 

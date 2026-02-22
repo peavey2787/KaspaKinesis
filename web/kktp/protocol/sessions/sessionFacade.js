@@ -307,7 +307,14 @@ export class SessionFacade {
 
   async processIncomingPayload(rawPayload) {
     const parsed = parseKKTPPayload(rawPayload);
-    if (!parsed) return null;
+    if (!parsed) {
+      if (rawPayload?.startsWith("KKTP:") && !rawPayload.startsWith("KKTP:ANCHOR:")) {
+        log.debug("SessionFacade: KKTP payload parse failed (invalid or non-anchor)", {
+          prefix: rawPayload.slice(0, 40),
+        });
+      }
+      return null;
+    }
 
     if (parsed.type === "anchor") {
       return await this._handleIncomingAnchor(parsed.anchor);
@@ -613,6 +620,9 @@ export class SessionFacade {
   _handleIncomingMessage(mailboxId, msgObject) {
     const session = this._vault.getSession(mailboxId);
     if (!session) {
+      log.info("SessionFacade: DM ignored (no session for mailbox)", {
+        mailboxId: mailboxId?.slice(0, 16),
+      });
       return { type: "message_ignored", mailboxId };
     }
 
@@ -677,6 +687,15 @@ export class SessionFacade {
       this._vault.schedulePersist(mailboxId);
     }
 
+    const isLobbyJoinResponse = (plaintexts || []).some(
+      (p) => typeof p === "string" && p.includes("lobby_join_response")
+    );
+    if (isLobbyJoinResponse) {
+      log.info("SessionFacade: DM delivered (lobby_join_response)", {
+        mailboxId: mailboxId?.slice(0, 16),
+        messageCount: (plaintexts || []).length,
+      });
+    }
     return { type: "messages", mailboxId, messages: plaintexts || [] };
   }
 

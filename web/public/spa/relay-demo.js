@@ -41292,7 +41292,14 @@ var _SessionFacade = class _SessionFacade {
   // ─────────────────────────────────────────────────────────────
   async processIncomingPayload(rawPayload) {
     const parsed = parseKKTPPayload(rawPayload);
-    if (!parsed) return null;
+    if (!parsed) {
+      if (rawPayload?.startsWith("KKTP:") && !rawPayload.startsWith("KKTP:ANCHOR:")) {
+        log23.debug("SessionFacade: KKTP payload parse failed (invalid or non-anchor)", {
+          prefix: rawPayload.slice(0, 40)
+        });
+      }
+      return null;
+    }
     if (parsed.type === "anchor") {
       return await this._handleIncomingAnchor(parsed.anchor);
     }
@@ -41528,6 +41535,9 @@ var _SessionFacade = class _SessionFacade {
   _handleIncomingMessage(mailboxId, msgObject) {
     const session = this._vault.getSession(mailboxId);
     if (!session) {
+      log23.info("SessionFacade: DM ignored (no session for mailbox)", {
+        mailboxId: mailboxId?.slice(0, 16)
+      });
       return { type: "message_ignored", mailboxId };
     }
     if (!Array.isArray(session.pendingMessageIds)) session.pendingMessageIds = [];
@@ -41578,6 +41588,15 @@ var _SessionFacade = class _SessionFacade {
         }
       }
       this._vault.schedulePersist(mailboxId);
+    }
+    const isLobbyJoinResponse = (plaintexts || []).some(
+      (p) => typeof p === "string" && p.includes("lobby_join_response")
+    );
+    if (isLobbyJoinResponse) {
+      log23.info("SessionFacade: DM delivered (lobby_join_response)", {
+        mailboxId: mailboxId?.slice(0, 16),
+        messageCount: (plaintexts || []).length
+      });
     }
     return { type: "messages", mailboxId, messages: plaintexts || [] };
   }
@@ -42431,8 +42450,16 @@ var _LobbyMessageHandler = class _LobbyMessageHandler {
     }
   }
   async _handleJoinResponse(dmMailboxId, msg) {
+    log27.info("LobbyMessageHandler: handleJoinResponse started", {
+      dmMailboxId: dmMailboxId?.slice(0, 16),
+      accepted: msg?.accepted,
+      lobbyState: this.lobbyManager?.state
+    });
     try {
       await this.lobbyManager.handleJoinResponse(dmMailboxId, msg);
+      log27.info("LobbyMessageHandler: handleJoinResponse completed", {
+        newState: this.lobbyManager?.state
+      });
     } catch (err) {
       log27.error("LobbyMessageHandler: Failed to handle join response", err);
     }
@@ -44177,7 +44204,17 @@ var _LobbyManager = class _LobbyManager {
    * Handle join response from host.
    */
   async handleJoinResponse(dmMailboxId, response) {
+    log36.info("KKTP Lobby: handleJoinResponse entered", {
+      state: this._ctx.state,
+      accepted: response?.accepted,
+      hasPendingJoin: !!this._pendingJoin,
+      mailboxId: dmMailboxId?.slice(0, 16)
+    });
     if (this._ctx.state !== LOBBY_STATES.JOINING) {
+      log36.info("KKTP Lobby: Join response ignored (state not JOINING)", {
+        state: this._ctx.state,
+        mailboxId: dmMailboxId?.slice(0, 12)
+      });
       return;
     }
     try {
@@ -44233,6 +44270,9 @@ var _LobbyManager = class _LobbyManager {
     subscribeToDMMailbox(this._ctx, pendingJoin.dmMailboxId);
     this._ctx.pendingJoinDmMailboxId = null;
     this._pendingJoin = null;
+    log36.info("KKTP Lobby: Transitioning to MEMBER", {
+      lobbyId: this._ctx.lobby?.lobbyId?.slice(0, 16)
+    });
     this._setState(LOBBY_STATES.MEMBER);
     const selfPubSig = response.yourPubSig || pendingJoin.myPubSig;
     const selfMember = this._ctx.lobby.members.get(selfPubSig);
@@ -45675,6 +45715,13 @@ var _KKGameEngine = class _KKGameEngine {
     return this._lobby?.isInLobby?.() ?? false;
   }
   /**
+   * Get current lobby state (IDLE, JOINING, HOSTING, MEMBER, CLOSED).
+   * @returns {string}
+   */
+  get lobbyState() {
+    return this._lobby?.currentState ?? "IDLE";
+  }
+  /**
    * Get current lobby info.
    * @returns {Object|null}
    */
@@ -46259,7 +46306,15 @@ var _KKGameEngine = class _KKGameEngine {
       if (typeof hexPayload === "string" && this._state === GameState.IN_GAME) {
         if (this._handleHeartbeatMatch(match)) return;
       }
-      const rawPayload = match?.decodedPayload || hexPayload;
+      let rawPayload = match?.decodedPayload || hexPayload;
+      if (!rawPayload || typeof rawPayload !== "string") return;
+      if (!rawPayload.startsWith("KKTP:") && match?.payload && typeof match.payload === "string" && match.payload.length >= 2 && match.payload.length % 2 === 0 && /^[0-9a-fA-F]*$/.test(match.payload)) {
+        try {
+          rawPayload = hexToString(match.payload);
+        } catch (e) {
+          log37.debug("KKGameEngine: Hex decode of payload failed", { error: e?.message });
+        }
+      }
       if (!rawPayload || typeof rawPayload !== "string") return;
       if (rawPayload.startsWith("KKTP:GROUP:")) {
         if (this._lobby) {
@@ -46273,6 +46328,13 @@ var _KKGameEngine = class _KKGameEngine {
       }
       const event = await this._session.processIncomingPayload(rawPayload);
       if (!event || event.type !== "messages" || !this._lobby || !event.mailboxId) {
+        if (rawPayload.startsWith("KKTP:") && this._lobby) {
+          log37.debug("KKGameEngine: DM payload not delivered to lobby", {
+            eventType: event?.type ?? "null",
+            mailboxId: event?.mailboxId,
+            messageIgnored: event?.type === "message_ignored"
+          });
+        }
         return;
       }
       for (const msg of event.messages || []) {

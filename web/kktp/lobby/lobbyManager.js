@@ -630,7 +630,17 @@ export class LobbyManager {
    * Handle join response from host.
    */
   async handleJoinResponse(dmMailboxId, response) {
+    log.info("KKTP Lobby: handleJoinResponse entered", {
+      state: this._ctx.state,
+      accepted: response?.accepted,
+      hasPendingJoin: !!this._pendingJoin,
+      mailboxId: dmMailboxId?.slice(0, 16),
+    });
     if (this._ctx.state !== LOBBY_STATES.JOINING) {
+      log.info("KKTP Lobby: Join response ignored (state not JOINING)", {
+        state: this._ctx.state,
+        mailboxId: dmMailboxId?.slice(0, 12),
+      });
       return;
     }
 
@@ -703,6 +713,9 @@ export class LobbyManager {
     this._ctx.pendingJoinDmMailboxId = null;
     this._pendingJoin = null;
 
+    log.info("KKTP Lobby: Transitioning to MEMBER", {
+      lobbyId: this._ctx.lobby?.lobbyId?.slice(0, 16),
+    });
     this._setState(LOBBY_STATES.MEMBER);
 
     // Emit member join for self
