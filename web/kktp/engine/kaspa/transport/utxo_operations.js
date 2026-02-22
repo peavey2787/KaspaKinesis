@@ -63,6 +63,7 @@ export async function manualSend({
   janitorMode = true,
   smallThreshold = DEFAULT_SMALL_THRESHOLD,
   maxSmallSweep = DEFAULT_MAX_SMALL_SWEEP,
+  onBeforeSubmit,
 } = {}) {
   if (!client) throw new Error("manualSend: client required.");
   if (!networkId) throw new Error("manualSend: networkId required.");
@@ -108,10 +109,15 @@ export async function manualSend({
   // Validate we have enough funds (send amount + estimated fee)
   const requiredTotal = amountSompi + estimatedFee;
   if (selectedTotal < requiredTotal) {
+    if (selectedTotal === amountSompi) {
+      throw new Error(
+        "Insufficient funds: only UTXO equals send amount (0.5 KAS); wait for change to appear."
+      );
+    }
     throw new Error(
       `Insufficient funds: have ${utxoManager.sompiToKas(selectedTotal)} KAS, ` +
-      `need ${utxoManager.sompiToKas(requiredTotal)} KAS ` +
-      `(send: ${utxoManager.sompiToKas(amountSompi)}, fee: ~${utxoManager.sompiToKas(estimatedFee)})`
+        `need ${utxoManager.sompiToKas(requiredTotal)} KAS ` +
+        `(send: ${utxoManager.sompiToKas(amountSompi)}, fee: ~${utxoManager.sompiToKas(estimatedFee)})`
     );
   }
 
@@ -134,6 +140,10 @@ export async function manualSend({
     payload,
     priorityFee,
   });
+
+  if (typeof onBeforeSubmit === "function") {
+    onBeforeSubmit(selectedEntries);
+  }
 
   const result = await txBuilder.submitPendingTransaction({
     pendingTx,

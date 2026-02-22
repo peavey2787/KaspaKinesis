@@ -161,6 +161,19 @@ function isAlreadySpentError(err) {
 }
 
 /**
+ * Check if error indicates only UTXO equals send amount (0.5 KAS; need change to appear)
+ * @param {Error} err
+ * @returns {boolean}
+ */
+function isOnlyUtxoEqualsSendError(err) {
+  const message = err?.message || "";
+  return (
+    message.includes("only UTXO equals send amount") ||
+    message.includes("wait for change to appear")
+  );
+}
+
+/**
  * Send a message with retry logic for transient failures.
  * Differentiates UTXO error types: full refresh for "already spent", short delay otherwise.
  *
@@ -184,7 +197,8 @@ export async function sendWithRetry(ctx, mailboxId, message, maxRetries = 3) {
     } catch (err) {
       lastError = err;
       const utxoError = isUtxoError(err);
-      const needsFullRefresh = utxoError && isAlreadySpentError(err);
+      const needsFullRefresh =
+        utxoError && (isAlreadySpentError(err) || isOnlyUtxoEqualsSendError(err));
 
       log.warn("KKTP Lobby: Send attempt failed", {
         attempt,

@@ -447,6 +447,9 @@ export class KKGameEngine {
         setRandomBytesProvider(this._adapter.getRandomBytes.bind(this._adapter));
         await refillRandomBuffer();
 
+        // 11. Prepare UTXO pool
+        await this.prepareUtxoPool();
+
         this._state = GameState.READY;
         this._emit(GameEvent.INITIALIZED, {
           address: this._address,
@@ -1137,8 +1140,6 @@ export class KKGameEngine {
    * // Now game.startGame() will be instant
    */
   async prepareUtxoPool() {
-    this._ensureReady();
-
     if (!this._anchor?.ensureUtxoPoolReady) {
       throw new Error("Anchor facade not initialized");
     }

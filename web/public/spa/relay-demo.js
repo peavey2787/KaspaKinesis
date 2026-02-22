@@ -23941,7 +23941,8 @@ async function manualSend({
   utxoEntries,
   janitorMode = true,
   smallThreshold = DEFAULT_SMALL_THRESHOLD,
-  maxSmallSweep = DEFAULT_MAX_SMALL_SWEEP
+  maxSmallSweep = DEFAULT_MAX_SMALL_SWEEP,
+  onBeforeSubmit
 } = {}) {
   if (!client2) throw new Error("manualSend: client required.");
   if (!networkId) throw new Error("manualSend: networkId required.");
@@ -23975,6 +23976,11 @@ async function manualSend({
   const estimatedFee = estimateFee(selectedEntries.length, 2, payloadBytes) + priorityFee;
   const requiredTotal = amountSompi + estimatedFee;
   if (selectedTotal < requiredTotal) {
+    if (selectedTotal === amountSompi) {
+      throw new Error(
+        "Insufficient funds: only UTXO equals send amount (0.5 KAS); wait for change to appear."
+      );
+    }
     throw new Error(
       `Insufficient funds: have ${sompiToKas(selectedTotal)} KAS, need ${sompiToKas(requiredTotal)} KAS (send: ${sompiToKas(amountSompi)}, fee: ~${sompiToKas(estimatedFee)})`
     );
@@ -23991,6 +23997,9 @@ async function manualSend({
     payload,
     priorityFee
   });
+  if (typeof onBeforeSubmit === "function") {
+    onBeforeSubmit(selectedEntries);
+  }
   const result = await submitPendingTransaction({
     pendingTx,
     privateKeys,
@@ -24787,6 +24796,9 @@ var _TransportFacade = class _TransportFacade {
     this._utxoCache = /* @__PURE__ */ new Map();
     this._utxoCacheTtlMs = 500;
     this._spentUtxos = /* @__PURE__ */ new Set();
+    this._pendingUtxos = /* @__PURE__ */ new Set();
+    this._sendQueueTail = null;
+    this._currentSendDeferred = null;
     this._heartbeat = new HeartbeatMonitor(this);
   }
   // ─────────────────────────────────────────────────────────────
@@ -24800,6 +24812,12 @@ var _TransportFacade = class _TransportFacade {
   }
   async disconnect() {
     this._heartbeat.stop();
+    if (this._currentSendDeferred) {
+      this._currentSendDeferred.reject(new Error("Disconnected"));
+      this._currentSendDeferred = null;
+    }
+    this._sendQueueTail = null;
+    this._pendingUtxos.clear();
     if (this.client) {
       await this.client.disconnect();
       this.client = null;
@@ -24873,7 +24891,23 @@ var _TransportFacade = class _TransportFacade {
     return excludeSpent ? this._filterSpentUtxos(entries) : entries;
   }
   _filterSpentUtxos(entries) {
-    return entries.filter((e) => !this._spentUtxos.has(getEntryKey(e)));
+    return entries.filter(
+      (e) => !this._spentUtxos.has(getEntryKey(e)) && !this._pendingUtxos.has(getEntryKey(e))
+    );
+  }
+  reserveUtxos(entries) {
+    for (const e of entries || []) {
+      this._pendingUtxos.add(getEntryKey(e));
+    }
+  }
+  clearPendingUtxos(entries) {
+    if (entries) {
+      for (const e of entries) {
+        this._pendingUtxos.delete(getEntryKey(e));
+      }
+    } else {
+      this._pendingUtxos.clear();
+    }
   }
   markUtxosAsSpent(entries) {
     for (const e of entries || []) {
@@ -24967,10 +25001,38 @@ var _TransportFacade = class _TransportFacade {
   // High-Level UTXO Operations (Delegate to utxo_operations.js)
   // ─────────────────────────────────────────────────────────────
   /**
-   * Manually build and send a transaction with full control.
-   * Supports janitor mode (dust sweeping).
+   * Enqueue a send job (Bouncer pattern: one failed send does not kill the queue).
+   * Returns a promise that resolves or rejects with this job's result.
    */
-  async manualSend({
+  async manualSend(options = {}) {
+    this._checkConnected();
+    const run = /* @__PURE__ */ __name(() => this._doManualSend(options), "run");
+    const next = (this._sendQueueTail ?? Promise.resolve()).then(run, run);
+    this._sendQueueTail = next.then(() => {
+    }, () => {
+    });
+    const deferred = { promise: null, resolve: null, reject: null };
+    deferred.promise = new Promise((resolve, reject) => {
+      deferred.resolve = resolve;
+      deferred.reject = reject;
+    });
+    this._currentSendDeferred = deferred;
+    next.then(
+      (result) => {
+        this._currentSendDeferred = null;
+        deferred.resolve(result);
+      },
+      (err) => {
+        this._currentSendDeferred = null;
+        deferred.reject(err);
+      }
+    );
+    return deferred.promise;
+  }
+  /**
+   * Internal: run one manual send (UTXO fetch, reserve before submit, mark spent or clear pending).
+   */
+  async _doManualSend({
     fromAddress,
     toAddress,
     amount,
@@ -24985,7 +25047,6 @@ var _TransportFacade = class _TransportFacade {
     maxSmallSweep = 5,
     addresses
   } = {}) {
-    this._checkConnected();
     if (!fromAddress) throw new Error("manualSend: fromAddress required.");
     if (!toAddress) throw new Error("manualSend: toAddress required.");
     if (amount === void 0 || amount === null) throw new Error("manualSend: amount required.");
@@ -25003,26 +25064,38 @@ var _TransportFacade = class _TransportFacade {
         excludeSpent: optimisticSpend
       });
     }
-    const result = await manualSend({
-      client: this.client,
-      networkId: this.networkId,
-      fromAddress,
-      toAddress,
-      amountSompi,
-      payload,
-      privateKeys,
-      priorityFee,
-      engineIndex,
-      totalEngines,
-      utxoEntries,
-      janitorMode,
-      smallThreshold,
-      maxSmallSweep
-    });
-    if (optimisticSpend && result.usedEntries) {
-      this.markUtxosAsSpent(result.usedEntries);
+    let lastReservedEntries = [];
+    const onBeforeSubmit = /* @__PURE__ */ __name((usedEntries) => {
+      lastReservedEntries = usedEntries;
+      this.reserveUtxos(usedEntries);
+    }, "onBeforeSubmit");
+    try {
+      const result = await manualSend({
+        client: this.client,
+        networkId: this.networkId,
+        fromAddress,
+        toAddress,
+        amountSompi,
+        payload,
+        privateKeys,
+        priorityFee,
+        engineIndex,
+        totalEngines,
+        utxoEntries,
+        janitorMode,
+        smallThreshold,
+        maxSmallSweep,
+        onBeforeSubmit
+      });
+      if (optimisticSpend && result.usedEntries) {
+        this.markUtxosAsSpent(result.usedEntries);
+      }
+      this.clearPendingUtxos(result.usedEntries);
+      return result;
+    } catch (err) {
+      this.clearPendingUtxos(lastReservedEntries);
+      throw err;
     }
-    return result;
   }
   /**
    * Split UTXOs into multiple equal outputs for parallel transactions.
@@ -41864,6 +41937,11 @@ function isAlreadySpentError(err) {
   return m.includes("already spent") || /utxo.*spent|spent.*utxo/.test(m);
 }
 __name(isAlreadySpentError, "isAlreadySpentError");
+function isOnlyUtxoEqualsSendError(err) {
+  const message = err?.message || "";
+  return message.includes("only UTXO equals send amount") || message.includes("wait for change to appear");
+}
+__name(isOnlyUtxoEqualsSendError, "isOnlyUtxoEqualsSendError");
 async function sendWithRetry(ctx, mailboxId, message, maxRetries = 3) {
   let lastError;
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -41878,7 +41956,7 @@ async function sendWithRetry(ctx, mailboxId, message, maxRetries = 3) {
     } catch (err) {
       lastError = err;
       const utxoError = isUtxoError(err);
-      const needsFullRefresh = utxoError && isAlreadySpentError(err);
+      const needsFullRefresh = utxoError && (isAlreadySpentError(err) || isOnlyUtxoEqualsSendError(err));
       log25.warn("KKTP Lobby: Send attempt failed", {
         attempt,
         maxRetries,
@@ -44858,6 +44936,7 @@ var _KKGameEngine = class _KKGameEngine {
         );
         setRandomBytesProvider(this._adapter.getRandomBytes.bind(this._adapter));
         await refillRandomBuffer();
+        await this.prepareUtxoPool();
         this._state = GameState.READY;
         this._emit(GameEvent.INITIALIZED, {
           address: this._address,
@@ -45422,7 +45501,6 @@ var _KKGameEngine = class _KKGameEngine {
    * // Now game.startGame() will be instant
    */
   async prepareUtxoPool() {
-    this._ensureReady();
     if (!this._anchor?.ensureUtxoPoolReady) {
       throw new Error("Anchor facade not initialized");
     }
