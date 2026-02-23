@@ -225,11 +225,28 @@ export class MoveProcessor extends EventEmitter {
     });
     this._anchorStrategy.start();
 
+    this._genesisPending = true;
+
     // Listen for genesis confirmation to reinforce VRF chain
     this._genesisHandler = ({ txId }) => {
+      this._genesisPending = false;
       this._vrf.setGenesisTxId(txId);
     };
     this.on(MoveEvent.GENESIS_ANCHORED, this._genesisHandler);
+
+    // Retry genesis once when UTXOs become ready (e.g. after pool refill)
+    this._utxoReadyHandler = () => {
+      if (!this._isActive || !this._genesisPending) return;
+      const state = this._anchorStrategy.getAnchorState();
+      if (state.genesisTxId) return;
+      const opts = this._anchorStrategy.getPendingGenesisOptions();
+      if (!opts) return;
+      this._genesisPending = false;
+      this._anchorStrategy.anchorGenesisSeed(opts).catch((e) => {
+        log.warn("Genesis retry on utxoReady failed", e?.message);
+      });
+    };
+    this.on(MoveEvent.UTXO_READY, this._utxoReadyHandler);
 
     this._isActive = true;
 
@@ -243,6 +260,7 @@ export class MoveProcessor extends EventEmitter {
 
   async stop() {
     this._isActive = false;
+    this._genesisPending = false;
     this._anchorStrategy.stop();
     this._entropyProvider.cleanup();
     this._vrf.resetState();
@@ -251,6 +269,10 @@ export class MoveProcessor extends EventEmitter {
     if (this._genesisHandler) {
       this.off(MoveEvent.GENESIS_ANCHORED, this._genesisHandler);
       this._genesisHandler = null;
+    }
+    if (this._utxoReadyHandler) {
+      this.off(MoveEvent.UTXO_READY, this._utxoReadyHandler);
+      this._utxoReadyHandler = null;
     }
 
     this._vault.clearForStop();

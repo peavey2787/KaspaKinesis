@@ -5,6 +5,7 @@
 import { Logger, LogModule } from "../../core/logger.js";
 import { bytesToHex, hexToBytes } from "../../core/conversions.js";
 import { sha256 } from "../../core/cryptoUtils.js";
+import { increment, recordFailure } from "../../core/metrics.js";
 import {
   BLOCKCHAIN, ANCHOR, ACTION_TO_CODE, ACTION_CODE,
   MOVE_ACTION_CODE, encodeCoord14, movePacketSize,
@@ -41,6 +42,11 @@ export class AnchorStrategy {
     this._genesisEntropy = null;
 
     this._binaryAnchor = null;
+    this._lastGenesisOptions = null;
+  }
+
+  getPendingGenesisOptions() {
+    return this._lastGenesisOptions ?? null;
   }
 
   setKaspaLink(kaspaLink) {
@@ -136,6 +142,7 @@ export class AnchorStrategy {
 
     if (this._genesisTxId) {
       log.warn("Genesis anchor already sent", { txId: this._genesisTxId });
+      this._lastGenesisOptions = null;
       if (this._isActive && this._heartbeatDisabled) {
         this._heartbeatDisabled = false;
         this._startHeartbeatTimer();
@@ -144,6 +151,7 @@ export class AnchorStrategy {
     }
 
     const { vrfSeed, startDaaScore, endDaaScore, prefetchedData, retryCount } = options;
+    this._lastGenesisOptions = { vrfSeed, startDaaScore, endDaaScore, prefetchedData, retryCount };
 
     log.info("Preparing genesis anchor...", {
       startDaaScore,
@@ -295,6 +303,7 @@ export class AnchorStrategy {
 
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
+          increment("genesis.attempt");
           log.info(`Sending genesis anchor (attempt ${attempt}/${maxAttempts})...`);
 
           if (attempt > 1) {
@@ -312,6 +321,9 @@ export class AnchorStrategy {
             priorityFee: 0n,
             payload: message,
             janitorMode: false,
+            retryOnUtxoError: true,
+            retryDelayMs: 2000,
+            maxUtxoRetries: 1,
           });
 
           const timeoutPromise = new Promise((_, reject) =>
@@ -339,6 +351,8 @@ export class AnchorStrategy {
             result.txId = txId;
             result.attempts = attempt;
 
+            this._lastGenesisOptions = null;
+            increment("genesis.success");
             this._onEvent("genesisAnchored", {
               txId,
               genesisHex,
@@ -360,6 +374,7 @@ export class AnchorStrategy {
           throw new Error("No transaction ID returned");
         } catch (e) {
           log.error(`Genesis anchor attempt ${attempt} failed`, e);
+          recordFailure("genesis.failed_utxo");
           this._wallet?.notifyTxResult?.(false);
 
           if (attempt === maxAttempts) {
@@ -371,12 +386,15 @@ export class AnchorStrategy {
         }
       }
     } else {
+      increment("genesis.failed_utxo");
       log.warn("Cannot send genesis anchor - degraded mode or no UTXOs ready");
       this._onEvent("genesisAnchorFailed", {
         error: "Degraded mode or UTXOs not ready",
         degradedMode: walletInfo.degradedMode,
         utxoReady: walletInfo.utxoReady,
       });
+      result.skipped = true;
+      result.reason = "utxo_not_ready";
     }
 
     return result;
@@ -560,6 +578,9 @@ export class AnchorStrategy {
           privateKeys: walletInfo.privateKeys,
           priorityFee: 0n,
           payload: message,
+          retryOnUtxoError: true,
+          retryDelayMs: 2000,
+          maxUtxoRetries: 1,
         });
 
         const txId = result?.transactionId || result?.txId;
@@ -604,6 +625,7 @@ export class AnchorStrategy {
         // Notify pool of failed TX
         this._wallet?.notifyTxResult?.(false);
 
+        increment("heartbeat.failure");
         log.warn("Heartbeat anchor failed", {
           error: e?.message,
           consecutiveFailures: this._consecutiveFailures,
@@ -766,6 +788,9 @@ export class AnchorStrategy {
             priorityFee: 0n,
             payload: message,
             janitorMode: false,
+            retryOnUtxoError: true,
+            retryDelayMs: 2000,
+            maxUtxoRetries: 1,
           });
 
           const txId = sendResult?.transactionId || sendResult?.txId;
@@ -952,6 +977,9 @@ export class AnchorStrategy {
         priorityFee: 0n,
         payload: message,
         janitorMode: false,
+        retryOnUtxoError: true,
+        retryDelayMs: 2000,
+        maxUtxoRetries: 1,
       });
 
       const txId = sendResult?.transactionId || sendResult?.txId;

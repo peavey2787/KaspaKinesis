@@ -623,6 +623,16 @@ export class KKGameEngine {
       throw e;
     }
 
+    const pendingGenesis =
+      genesisResult != null &&
+      !genesisResult.success &&
+      genesisResult.skipped === true &&
+      genesisResult.reason === "utxo_not_ready";
+
+    if (pendingGenesis) {
+      log.info("KKGameEngine: Genesis pending (UTXOs not ready); will retry when pool is ready.");
+    }
+
     this._state = GameState.IN_GAME;
     this._emit(GameEvent.GAME_STARTED, {
       gameId,
@@ -631,6 +641,7 @@ export class KKGameEngine {
       genesisBlockHashHex: this._genesisBlockHashHex,
       startDaaScore,
       endDaaScore,
+      pendingGenesis: pendingGenesis || undefined,
     });
 
     return {

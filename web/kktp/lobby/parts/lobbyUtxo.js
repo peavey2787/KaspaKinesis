@@ -11,6 +11,7 @@
 
 import { truncate } from "./lobbyUtils.js";
 import { Logger, LogModule } from "../../core/logger.js";
+import { increment } from "../../core/metrics.js";
 
 const log = Logger.create(LogModule.lobby.parts.lobbyUtxo);
 
@@ -176,17 +177,22 @@ function isOnlyUtxoEqualsSendError(err) {
 /**
  * Send a message with retry logic for transient failures.
  * Differentiates UTXO error types: full refresh for "already spent", short delay otherwise.
+ * When all retries are exhausted and the last error is "only UTXO equals send amount",
+ * calls options.onUtxoStuck?.(reason) so the app can show a "Fix Wallet" button (e.g. calling prepareUtxoPool()).
  *
  * @param {import("./lobbyContext.js").LobbyContext} ctx
  * @param {string} mailboxId - Target mailbox
  * @param {string} message - Message to send
  * @param {number} [maxRetries=3] - Maximum retry attempts
+ * @param {{ onUtxoStuck?: (reason: string) => void }} [options] - Optional callback when stuck (e.g. reason 'only_utxo_equals_send')
  */
-export async function sendWithRetry(ctx, mailboxId, message, maxRetries = 3) {
+export async function sendWithRetry(ctx, mailboxId, message, maxRetries = 3, options = {}) {
   let lastError;
+  const onUtxoStuck = options?.onUtxoStuck;
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
+      if (attempt > 1) increment("lobby.send.retry");
       log.info("KKTP Lobby: Send attempt", {
         attempt,
         maxRetries,
@@ -224,6 +230,14 @@ export async function sendWithRetry(ctx, mailboxId, message, maxRetries = 3) {
           await new Promise((r) => setTimeout(r, delayMs));
         }
       }
+    }
+  }
+
+  if (onUtxoStuck && typeof onUtxoStuck === "function" && isOnlyUtxoEqualsSendError(lastError)) {
+    try {
+      onUtxoStuck("only_utxo_equals_send");
+    } catch (e) {
+      log.warn("KKTP Lobby: onUtxoStuck callback threw", e?.message);
     }
   }
 

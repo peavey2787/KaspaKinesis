@@ -36,6 +36,7 @@ export const EntropySourceMixin = {
     this._vrfMinQueue = 8;
     this._vrfBatchSize = 16;
     this._vrfCancelled = false;
+    this._strictVrf = false;
   },
 
   /**
@@ -43,6 +44,7 @@ export const EntropySourceMixin = {
    * @param {Object} options
    * @param {string} options.vrfSeed - Initial VRF seed for obstacle generation
    * @param {Object} options.kkGameEngine - kkGameEngine instance for VRF
+   * @param {boolean} [options.strictVrf=false] - If true, throw when VRF queue is empty instead of using fallback (use for production/auditability).
    */
   _setupEntropySource(options = {}) {
     // Store initial seed as fallback
@@ -51,6 +53,7 @@ export const EntropySourceMixin = {
     this._vrfCounter = 0;
     this._vrfQueue = [];
     this._vrfCancelled = false;
+    this._strictVrf = options.strictVrf === true;
 
     this._kkGameEngine = options.kkGameEngine ?? null;
 
@@ -63,7 +66,9 @@ export const EntropySourceMixin = {
   },
 
   /**
-  * Get VRF random value using kkGameEngine.getRandom() outputs
+   * Get VRF random value using kkGameEngine.getRandom() outputs.
+   * When strictVrf is true, throws if the queue is empty (no fallback).
+   * When strictVrf is false, uses _hashToRandom fallback (not VRF-auditable; use strictVrf for production if auditability is required).
    * @returns {number} Random value 0-1
    */
   _getVrfRandom() {
@@ -77,7 +82,11 @@ export const EntropySourceMixin = {
       return this._hexToRandom(outputHex);
     }
 
-    // Last-resort fallback (should not happen in production)
+    if (this._strictVrf) {
+      throw new Error("VRF queue empty – cannot generate auditable randomness");
+    }
+
+    // Last-resort fallback (not VRF-auditable; use strictVrf for production if auditability is required)
     log.warn("VRF queue empty - using fallback hash");
     this._spawnCounter++;
     return this._hashToRandom(`${this._initialSeed}:${this._spawnCounter}`);

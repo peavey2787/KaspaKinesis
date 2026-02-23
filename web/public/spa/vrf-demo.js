@@ -35207,7 +35207,39 @@ var _HeartbeatMonitor = class _HeartbeatMonitor {
 __name(_HeartbeatMonitor, "HeartbeatMonitor");
 var HeartbeatMonitor = _HeartbeatMonitor;
 
+// kktp/core/metrics.js
+var _counters = /* @__PURE__ */ Object.create(null);
+var FAILURE_RING_SIZE = 10;
+var _failureRings = /* @__PURE__ */ Object.create(null);
+function getRing(name) {
+  if (!_failureRings[name]) {
+    _failureRings[name] = [];
+  }
+  return _failureRings[name];
+}
+__name(getRing, "getRing");
+function increment(name, value = 1) {
+  if (typeof name !== "string" || name === "") return;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return;
+  _counters[name] = (_counters[name] ?? 0) + n;
+}
+__name(increment, "increment");
+function recordFailure(name) {
+  if (typeof name !== "string" || name === "") return;
+  const ring = getRing(name);
+  const now2 = Date.now();
+  ring.push(now2);
+  if (ring.length > FAILURE_RING_SIZE) ring.shift();
+}
+__name(recordFailure, "recordFailure");
+
 // kktp/engine/kaspa/transport/transportFacade.js
+function isUtxoError(err) {
+  const msg = (err?.message ?? String(err)).toLowerCase();
+  return msg.includes("already spent") || msg.includes("insufficient funds") || msg.includes("only utxo equals send amount") || msg.includes("no utxos available");
+}
+__name(isUtxoError, "isUtxoError");
 var _TransportFacade = class _TransportFacade {
   constructor() {
     this.client = null;
@@ -35425,6 +35457,10 @@ var _TransportFacade = class _TransportFacade {
    */
   async manualSend(options = {}) {
     this._checkConnected();
+    const retryOnUtxoError = options.retryOnUtxoError === true;
+    const retryDelayMs = Math.max(0, Number(options.retryDelayMs) || 2e3);
+    const maxUtxoRetries = Math.max(0, Number(options.maxUtxoRetries) || 1);
+    const utxoRetryCount = options._utxoRetryCount || 0;
     const run = /* @__PURE__ */ __name(() => this._doManualSend(options), "run");
     const next = (this._sendQueueTail ?? Promise.resolve()).then(run, run);
     this._sendQueueTail = next.then(() => {
@@ -35439,10 +35475,31 @@ var _TransportFacade = class _TransportFacade {
     next.then(
       (result) => {
         this._currentSendDeferred = null;
+        increment("send.success");
         deferred.resolve(result);
       },
       (err) => {
         this._currentSendDeferred = null;
+        if (retryOnUtxoError && utxoRetryCount < maxUtxoRetries && isUtxoError(err)) {
+          increment("send.utxo_retry");
+          const retryOptions = { ...options, _utxoRetryCount: utxoRetryCount + 1 };
+          setTimeout(() => {
+            this.manualSend(retryOptions).then(
+              (res) => {
+                increment("send.success");
+                deferred.resolve(res);
+              },
+              (err2) => {
+                increment("send.failure");
+                recordFailure("send.failure");
+                deferred.reject(err2);
+              }
+            );
+          }, retryDelayMs);
+          return;
+        }
+        increment("send.failure");
+        recordFailure("send.failure");
         deferred.reject(err);
       }
     );

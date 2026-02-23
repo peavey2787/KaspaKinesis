@@ -24764,7 +24764,39 @@ var _HeartbeatMonitor = class _HeartbeatMonitor {
 __name(_HeartbeatMonitor, "HeartbeatMonitor");
 var HeartbeatMonitor = _HeartbeatMonitor;
 
+// kktp/core/metrics.js
+var _counters = /* @__PURE__ */ Object.create(null);
+var FAILURE_RING_SIZE = 10;
+var _failureRings = /* @__PURE__ */ Object.create(null);
+function getRing(name) {
+  if (!_failureRings[name]) {
+    _failureRings[name] = [];
+  }
+  return _failureRings[name];
+}
+__name(getRing, "getRing");
+function increment(name, value = 1) {
+  if (typeof name !== "string" || name === "") return;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return;
+  _counters[name] = (_counters[name] ?? 0) + n;
+}
+__name(increment, "increment");
+function recordFailure(name) {
+  if (typeof name !== "string" || name === "") return;
+  const ring = getRing(name);
+  const now = Date.now();
+  ring.push(now);
+  if (ring.length > FAILURE_RING_SIZE) ring.shift();
+}
+__name(recordFailure, "recordFailure");
+
 // kktp/engine/kaspa/transport/transportFacade.js
+function isUtxoError(err) {
+  const msg = (err?.message ?? String(err)).toLowerCase();
+  return msg.includes("already spent") || msg.includes("insufficient funds") || msg.includes("only utxo equals send amount") || msg.includes("no utxos available");
+}
+__name(isUtxoError, "isUtxoError");
 var _TransportFacade = class _TransportFacade {
   constructor() {
     this.client = null;
@@ -24982,6 +25014,10 @@ var _TransportFacade = class _TransportFacade {
    */
   async manualSend(options = {}) {
     this._checkConnected();
+    const retryOnUtxoError = options.retryOnUtxoError === true;
+    const retryDelayMs = Math.max(0, Number(options.retryDelayMs) || 2e3);
+    const maxUtxoRetries = Math.max(0, Number(options.maxUtxoRetries) || 1);
+    const utxoRetryCount = options._utxoRetryCount || 0;
     const run = /* @__PURE__ */ __name(() => this._doManualSend(options), "run");
     const next = (this._sendQueueTail ?? Promise.resolve()).then(run, run);
     this._sendQueueTail = next.then(() => {
@@ -24996,10 +25032,31 @@ var _TransportFacade = class _TransportFacade {
     next.then(
       (result) => {
         this._currentSendDeferred = null;
+        increment("send.success");
         deferred.resolve(result);
       },
       (err) => {
         this._currentSendDeferred = null;
+        if (retryOnUtxoError && utxoRetryCount < maxUtxoRetries && isUtxoError(err)) {
+          increment("send.utxo_retry");
+          const retryOptions = { ...options, _utxoRetryCount: utxoRetryCount + 1 };
+          setTimeout(() => {
+            this.manualSend(retryOptions).then(
+              (res) => {
+                increment("send.success");
+                deferred.resolve(res);
+              },
+              (err2) => {
+                increment("send.failure");
+                recordFailure("send.failure");
+                deferred.reject(err2);
+              }
+            );
+          }, retryDelayMs);
+          return;
+        }
+        increment("send.failure");
+        recordFailure("send.failure");
         deferred.reject(err);
       }
     );
@@ -35686,6 +35743,10 @@ var _AnchorStrategy = class _AnchorStrategy {
     this._anchorChain = [];
     this._genesisEntropy = null;
     this._binaryAnchor = null;
+    this._lastGenesisOptions = null;
+  }
+  getPendingGenesisOptions() {
+    return this._lastGenesisOptions ?? null;
   }
   setKaspaLink(kaspaLink) {
     this._kaspaLink = kaspaLink;
@@ -35761,6 +35822,7 @@ var _AnchorStrategy = class _AnchorStrategy {
     }
     if (this._genesisTxId) {
       log19.warn("Genesis anchor already sent", { txId: this._genesisTxId });
+      this._lastGenesisOptions = null;
       if (this._isActive && this._heartbeatDisabled) {
         this._heartbeatDisabled = false;
         this._startHeartbeatTimer();
@@ -35768,6 +35830,7 @@ var _AnchorStrategy = class _AnchorStrategy {
       return { success: true, txId: this._genesisTxId, alreadySent: true };
     }
     const { vrfSeed, startDaaScore, endDaaScore, prefetchedData, retryCount } = options;
+    this._lastGenesisOptions = { vrfSeed, startDaaScore, endDaaScore, prefetchedData, retryCount };
     log19.info("Preparing genesis anchor...", {
       startDaaScore,
       endDaaScore,
@@ -35882,6 +35945,7 @@ var _AnchorStrategy = class _AnchorStrategy {
       const sendTimeoutMs = 3e4;
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
+          increment("genesis.attempt");
           log19.info(`Sending genesis anchor (attempt ${attempt}/${maxAttempts})...`);
           if (attempt > 1) {
             const delay = Math.min(baseDelay * Math.pow(1.5, attempt - 1), 1e4);
@@ -35895,7 +35959,10 @@ var _AnchorStrategy = class _AnchorStrategy {
             privateKeys: walletInfo.privateKeys,
             priorityFee: 0n,
             payload: message,
-            janitorMode: false
+            janitorMode: false,
+            retryOnUtxoError: true,
+            retryDelayMs: 2e3,
+            maxUtxoRetries: 1
           });
           const timeoutPromise = new Promise(
             (_, reject) => setTimeout(() => reject(new Error("manualSend timeout after 30s")), sendTimeoutMs)
@@ -35915,6 +35982,8 @@ var _AnchorStrategy = class _AnchorStrategy {
             result.success = true;
             result.txId = txId;
             result.attempts = attempt;
+            this._lastGenesisOptions = null;
+            increment("genesis.success");
             this._onEvent("genesisAnchored", {
               txId,
               genesisHex,
@@ -35932,6 +36001,7 @@ var _AnchorStrategy = class _AnchorStrategy {
           throw new Error("No transaction ID returned");
         } catch (e) {
           log19.error(`Genesis anchor attempt ${attempt} failed`, e);
+          recordFailure("genesis.failed_utxo");
           this._wallet?.notifyTxResult?.(false);
           if (attempt === maxAttempts) {
             this._onEvent("genesisAnchorFailed", {
@@ -35942,12 +36012,15 @@ var _AnchorStrategy = class _AnchorStrategy {
         }
       }
     } else {
+      increment("genesis.failed_utxo");
       log19.warn("Cannot send genesis anchor - degraded mode or no UTXOs ready");
       this._onEvent("genesisAnchorFailed", {
         error: "Degraded mode or UTXOs not ready",
         degradedMode: walletInfo.degradedMode,
         utxoReady: walletInfo.utxoReady
       });
+      result.skipped = true;
+      result.reason = "utxo_not_ready";
     }
     return result;
   }
@@ -36080,7 +36153,10 @@ var _AnchorStrategy = class _AnchorStrategy {
           amount: BLOCKCHAIN.ANCHOR_AMOUNT,
           privateKeys: walletInfo.privateKeys,
           priorityFee: 0n,
-          payload: message
+          payload: message,
+          retryOnUtxoError: true,
+          retryDelayMs: 2e3,
+          maxUtxoRetries: 1
         });
         const txId = result?.transactionId || result?.txId;
         if (txId) {
@@ -36113,6 +36189,7 @@ var _AnchorStrategy = class _AnchorStrategy {
         this._anchorFailCount++;
         lastError = e?.message ?? String(e);
         this._wallet?.notifyTxResult?.(false);
+        increment("heartbeat.failure");
         log19.warn("Heartbeat anchor failed", {
           error: e?.message,
           consecutiveFailures: this._consecutiveFailures,
@@ -36247,7 +36324,10 @@ var _AnchorStrategy = class _AnchorStrategy {
             privateKeys: walletInfo.privateKeys,
             priorityFee: 0n,
             payload: message,
-            janitorMode: false
+            janitorMode: false,
+            retryOnUtxoError: true,
+            retryDelayMs: 2e3,
+            maxUtxoRetries: 1
           });
           const txId = sendResult?.transactionId || sendResult?.txId;
           if (txId) {
@@ -36389,7 +36469,10 @@ var _AnchorStrategy = class _AnchorStrategy {
         privateKeys: walletInfo.privateKeys,
         priorityFee: 0n,
         payload: message,
-        janitorMode: false
+        janitorMode: false,
+        retryOnUtxoError: true,
+        retryDelayMs: 2e3,
+        maxUtxoRetries: 1
       });
       const txId = sendResult?.transactionId || sendResult?.txId;
       if (txId) {
@@ -36587,10 +36670,24 @@ var _MoveProcessor = class _MoveProcessor extends EventEmitter {
       gameIdTagHex: this._gameIdTagHex
     });
     this._anchorStrategy.start();
+    this._genesisPending = true;
     this._genesisHandler = ({ txId }) => {
+      this._genesisPending = false;
       this._vrf.setGenesisTxId(txId);
     };
     this.on(MoveEvent.GENESIS_ANCHORED, this._genesisHandler);
+    this._utxoReadyHandler = () => {
+      if (!this._isActive || !this._genesisPending) return;
+      const state = this._anchorStrategy.getAnchorState();
+      if (state.genesisTxId) return;
+      const opts = this._anchorStrategy.getPendingGenesisOptions();
+      if (!opts) return;
+      this._genesisPending = false;
+      this._anchorStrategy.anchorGenesisSeed(opts).catch((e) => {
+        log20.warn("Genesis retry on utxoReady failed", e?.message);
+      });
+    };
+    this.on(MoveEvent.UTXO_READY, this._utxoReadyHandler);
     this._isActive = true;
     log20.info("MoveProcessor started", {
       gameId: this._gameId,
@@ -36601,12 +36698,17 @@ var _MoveProcessor = class _MoveProcessor extends EventEmitter {
   }
   async stop() {
     this._isActive = false;
+    this._genesisPending = false;
     this._anchorStrategy.stop();
     this._entropyProvider.cleanup();
     this._vrf.resetState();
     if (this._genesisHandler) {
       this.off(MoveEvent.GENESIS_ANCHORED, this._genesisHandler);
       this._genesisHandler = null;
+    }
+    if (this._utxoReadyHandler) {
+      this.off(MoveEvent.UTXO_READY, this._utxoReadyHandler);
+      this._utxoReadyHandler = null;
     }
     this._vault.clearForStop();
     this._merkleManager.clear();
@@ -41840,11 +41942,11 @@ async function waitForUtxoRefresh(ctx, options = {}) {
   });
 }
 __name(waitForUtxoRefresh, "waitForUtxoRefresh");
-function isUtxoError(err) {
+function isUtxoError2(err) {
   const message = err?.message || "";
   return message.includes("Insufficient funds") || message.includes("UTXO") || message.includes("no spendable");
 }
-__name(isUtxoError, "isUtxoError");
+__name(isUtxoError2, "isUtxoError");
 function isAlreadySpentError(err) {
   const m = (err?.message || "").toLowerCase();
   return m.includes("already spent") || /utxo.*spent|spent.*utxo/.test(m);
@@ -41855,10 +41957,12 @@ function isOnlyUtxoEqualsSendError(err) {
   return message.includes("only UTXO equals send amount") || message.includes("wait for change to appear");
 }
 __name(isOnlyUtxoEqualsSendError, "isOnlyUtxoEqualsSendError");
-async function sendWithRetry(ctx, mailboxId, message, maxRetries = 3) {
+async function sendWithRetry(ctx, mailboxId, message, maxRetries = 3, options = {}) {
   let lastError;
+  const onUtxoStuck = options?.onUtxoStuck;
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
+      if (attempt > 1) increment("lobby.send.retry");
       log25.info("KKTP Lobby: Send attempt", {
         attempt,
         maxRetries,
@@ -41868,7 +41972,7 @@ async function sendWithRetry(ctx, mailboxId, message, maxRetries = 3) {
       return;
     } catch (err) {
       lastError = err;
-      const utxoError = isUtxoError(err);
+      const utxoError = isUtxoError2(err);
       const needsFullRefresh = utxoError && (isAlreadySpentError(err) || isOnlyUtxoEqualsSendError(err));
       log25.warn("KKTP Lobby: Send attempt failed", {
         attempt,
@@ -41892,6 +41996,13 @@ async function sendWithRetry(ctx, mailboxId, message, maxRetries = 3) {
           await new Promise((r) => setTimeout(r, delayMs));
         }
       }
+    }
+  }
+  if (onUtxoStuck && typeof onUtxoStuck === "function" && isOnlyUtxoEqualsSendError(lastError)) {
+    try {
+      onUtxoStuck("only_utxo_equals_send");
+    } catch (e) {
+      log25.warn("KKTP Lobby: onUtxoStuck callback threw", e?.message);
     }
   }
   throw lastError;
@@ -45036,6 +45147,10 @@ var _KKGameEngine = class _KKGameEngine {
       log37.warn("KKGameEngine: Genesis anchor failed", e.message);
       throw e;
     }
+    const pendingGenesis = genesisResult != null && !genesisResult.success && genesisResult.skipped === true && genesisResult.reason === "utxo_not_ready";
+    if (pendingGenesis) {
+      log37.info("KKGameEngine: Genesis pending (UTXOs not ready); will retry when pool is ready.");
+    }
     this._state = GameState.IN_GAME;
     this._emit(GameEvent.GAME_STARTED, {
       gameId,
@@ -45043,7 +45158,8 @@ var _KKGameEngine = class _KKGameEngine {
       genesis: genesisResult,
       genesisBlockHashHex: this._genesisBlockHashHex,
       startDaaScore,
-      endDaaScore
+      endDaaScore,
+      pendingGenesis: pendingGenesis || void 0
     });
     return {
       gameId,

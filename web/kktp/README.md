@@ -90,7 +90,11 @@ await game.sendLobbyMessage({ type: 'hello', text: 'Welcome!' });
 await game.leaveLobby('Game ended');
 ```
 
-**Tip:** Sometimes the initial genesis anchor send is blocked by degradedMode/utxoReady, and there currently isn't any auto retries for the genesis anchor after UTXOs recover. To avoid this, it is recommended to call prepareUtxoPool() on lobby join/host.
+**Tip:** For multiplayer, call `prepareUtxoPool()` (or ensure pool is ready) when entering a lobby (host or join). The engine does not auto-call it on startGame. If genesis anchor is skipped due to UTXOs not ready, it will retry automatically when the pool becomes ready.
+
+### Troubleshooting
+
+- **"Only UTXO equals send amount" or "Insufficient funds" despite having balance:** Call `prepareUtxoPool()` and wait for UTXOs to refresh, or receive more funds so a split can create multiple UTXOs. The lobby send layer can invoke an `onUtxoStuck` callback so your UI can show a "Fix Wallet" button that calls `prepareUtxoPool()`.
 
 ## Custom Action/Ability/Status Mappings
 
@@ -143,6 +147,8 @@ Logger.disableModule(LogModule.transport.txBuilder);
 const log = Logger.create(LogModule.kktp.kkGameEngine);
 log.info('Engine initialized and ready.');
 ```
+
+Optional metrics: import `getCounters` (and `getLast`) from `core/metrics.js` to read send/anchor counters for debugging.
 
 ## Shutdown
 

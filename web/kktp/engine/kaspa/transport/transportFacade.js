@@ -9,6 +9,17 @@ import * as utxoManager from "./utxo_manager.js";
 import * as utxoOps from "./utxo_operations.js";
 import { runRpcCommand } from "./rpc_runner.js";
 import { HeartbeatMonitor } from "./heartbeat.js";
+import { increment, recordFailure } from "../../../core/metrics.js";
+
+function isUtxoError(err) {
+  const msg = (err?.message ?? String(err)).toLowerCase();
+  return (
+    msg.includes("already spent") ||
+    msg.includes("insufficient funds") ||
+    msg.includes("only utxo equals send amount") ||
+    msg.includes("no utxos available")
+  );
+}
 
 export class TransportFacade {
   constructor() {
@@ -284,6 +295,11 @@ export class TransportFacade {
    */
   async manualSend(options = {}) {
     this._checkConnected();
+    const retryOnUtxoError = options.retryOnUtxoError === true;
+    const retryDelayMs = Math.max(0, Number(options.retryDelayMs) || 2000);
+    const maxUtxoRetries = Math.max(0, Number(options.maxUtxoRetries) || 1);
+    const utxoRetryCount = options._utxoRetryCount || 0;
+
     const run = () => this._doManualSend(options);
     const next = (this._sendQueueTail ?? Promise.resolve()).then(run, run);
     this._sendQueueTail = next.then(() => {}, () => {});
@@ -296,10 +312,35 @@ export class TransportFacade {
     next.then(
       (result) => {
         this._currentSendDeferred = null;
+        increment("send.success");
         deferred.resolve(result);
       },
       (err) => {
         this._currentSendDeferred = null;
+        if (
+          retryOnUtxoError &&
+          utxoRetryCount < maxUtxoRetries &&
+          isUtxoError(err)
+        ) {
+          increment("send.utxo_retry");
+          const retryOptions = { ...options, _utxoRetryCount: utxoRetryCount + 1 };
+          setTimeout(() => {
+            this.manualSend(retryOptions).then(
+              (res) => {
+                increment("send.success");
+                deferred.resolve(res);
+              },
+              (err2) => {
+                increment("send.failure");
+                recordFailure("send.failure");
+                deferred.reject(err2);
+              }
+            );
+          }, retryDelayMs);
+          return;
+        }
+        increment("send.failure");
+        recordFailure("send.failure");
         deferred.reject(err);
       }
     );

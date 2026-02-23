@@ -37,6 +37,7 @@ Unlike centralized games that rely on system time, DAG Dasher uses the Kaspa Blo
 - **Progress Tracking**: See opponent's progress/coins
 
 ### Technical
+- **Entropy / VRF:** When setting up the game engine entropy source, use `strictVrf: true` for production or any environment requiring auditability; the game will throw if the VRF queue is empty instead of using a non-auditable fallback. Use `strictVrf: false` (default) for demos and development.
 - **Three.js Renderer**: Procedural geometry with cyberpunk aesthetics
 - **Web Audio API**: Synthesized sounds and dynamic music
 - **Touch + Keyboard**: 50px swipe threshold, full keyboard support
