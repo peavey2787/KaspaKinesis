@@ -1,8 +1,10 @@
 /**
  * binaryPacker.js - Binary anchor packing/unpacking utilities (v5 Union Protocol)
  *
- * Action code 1 (MOVE) → 16-byte extended packet with X/Y/Z.
- * All other action codes → 8-byte standard packet.
+ * Single source of truth for move-packet binary layout. Action code 1 (MOVE) uses
+ * a 16-byte extended packet with X/Y/Z; all other action codes use the 8-byte
+ * standard packet. AnchorStrategy and any other producer must use writeMoveToBuffer
+ * or packSingleMove and must not reimplement the layout.
  */
 
 import { bytesToHex, hexToBytes } from "../../core/conversions.js";
@@ -193,6 +195,36 @@ export class BinaryPacker {
       return this._packExtendedMove(move, actionCode);
     }
     return this._packStandardMove(move, actionCode);
+  }
+
+  /**
+   * Write a single move packet into buffer at offset. Returns the next offset (offset + packet length).
+   * Uses the same layout as packSingleMove; use this to avoid extra allocations when building a heartbeat.
+   * @param {Uint8Array} buffer - Target buffer (e.g. heartbeat payload)
+   * @param {number} offset - Byte offset at which to write
+   * @param {Object} move - Move in packer shape (action, lane, timeDelta, vrfOutput, coinsTotal/subId, x/y/z for MOVE)
+   * @returns {number} Next offset after the written packet
+   */
+  writeMoveToBuffer(buffer, offset, move) {
+    const packet = this.packSingleMove(move);
+    buffer.set(packet, offset);
+    return offset + packet.length;
+  }
+
+  /**
+   * Return the total byte length of the moves section for the given moves array.
+   * Uses this packer's action maps and movePacketSize so layout stays in one place.
+   * @param {Array<Object>} moves - Array of moves (each must have .action)
+   * @returns {number} Total bytes needed for all move packets
+   */
+  getMovesSectionLength(moves) {
+    if (!Array.isArray(moves) || moves.length === 0) return 0;
+    let total = 0;
+    for (let i = 0; i < moves.length; i++) {
+      const actionCode = this._actionToCode[moves[i].action] ?? this._actionToCode.none ?? 0;
+      total += movePacketSize(actionCode);
+    }
+    return total;
   }
 
   /** 16-byte extended MOVE packet. */

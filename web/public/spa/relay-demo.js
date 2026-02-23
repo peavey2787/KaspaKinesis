@@ -34558,6 +34558,34 @@ var _BinaryPacker = class _BinaryPacker {
     }
     return this._packStandardMove(move, actionCode);
   }
+  /**
+   * Write a single move packet into buffer at offset. Returns the next offset (offset + packet length).
+   * Uses the same layout as packSingleMove; use this to avoid extra allocations when building a heartbeat.
+   * @param {Uint8Array} buffer - Target buffer (e.g. heartbeat payload)
+   * @param {number} offset - Byte offset at which to write
+   * @param {Object} move - Move in packer shape (action, lane, timeDelta, vrfOutput, coinsTotal/subId, x/y/z for MOVE)
+   * @returns {number} Next offset after the written packet
+   */
+  writeMoveToBuffer(buffer, offset, move) {
+    const packet = this.packSingleMove(move);
+    buffer.set(packet, offset);
+    return offset + packet.length;
+  }
+  /**
+   * Return the total byte length of the moves section for the given moves array.
+   * Uses this packer's action maps and movePacketSize so layout stays in one place.
+   * @param {Array<Object>} moves - Array of moves (each must have .action)
+   * @returns {number} Total bytes needed for all move packets
+   */
+  getMovesSectionLength(moves) {
+    if (!Array.isArray(moves) || moves.length === 0) return 0;
+    let total = 0;
+    for (let i = 0; i < moves.length; i++) {
+      const actionCode = this._actionToCode[moves[i].action] ?? this._actionToCode.none ?? 0;
+      total += movePacketSize(actionCode);
+    }
+    return total;
+  }
   /** 16-byte extended MOVE packet. */
   _packExtendedMove(move, actionCode) {
     const packet = new Uint8Array(ANCHOR.MOVE_PACKET_SIZE_EXTENDED);
@@ -36046,12 +36074,8 @@ var _AnchorStrategy = class _AnchorStrategy {
         let deltaFlags = ANCHOR.DELTA_FLAG_NONE;
         if (pending.btc) deltaFlags |= ANCHOR.DELTA_FLAG_BTC;
         if (pending.nist) deltaFlags |= ANCHOR.DELTA_FLAG_NIST;
-        const actionMaps = this._packer?._actionToCode ?? ACTION_TO_CODE;
-        let movesSectionLength = 0;
-        for (let i = 0; i < moveCount; i++) {
-          const ac = actionMaps[newMoves[i].action] ?? ACTION_CODE.NONE;
-          movesSectionLength += movePacketSize(ac);
-        }
+        const movesToPack = newMoves.slice(0, moveCount);
+        const movesSectionLength = this._packer.getMovesSectionLength(movesToPack);
         let totalSize = ANCHOR.HEARTBEAT_HEADER_SIZE + movesSectionLength;
         if (deltaFlags & ANCHOR.DELTA_FLAG_BTC) totalSize += ANCHOR.HEARTBEAT_DELTA_BTC_SIZE;
         if (deltaFlags & ANCHOR.DELTA_FLAG_NIST) totalSize += ANCHOR.HEARTBEAT_DELTA_NIST_SIZE;
@@ -36073,46 +36097,27 @@ var _AnchorStrategy = class _AnchorStrategy {
         heartbeatBytes[offset++] = movesSectionLength & 255;
         let prevTimestamp = moveHistory[this._lastAnchoredMoveCount - 1]?.timestamp ?? Date.now();
         for (let i = 0; i < moveCount; i++) {
-          const move = newMoves[i];
-          const actionCode = actionMaps[move.action] ?? ACTION_CODE.NONE;
+          const move = movesToPack[i];
           const deltaMs = Math.max(0, move.timestamp - prevTimestamp);
           const timeDelta = Math.min(255, Math.floor(deltaMs / ANCHOR.TIME_DELTA_SCALE));
           prevTimestamp = move.timestamp;
-          if (actionCode === MOVE_ACTION_CODE) {
-            heartbeatBytes[offset++] = (actionCode & 15) << 4 | 0;
-            heartbeatBytes[offset++] = timeDelta;
-            const xRaw = encodeCoord14(move.x);
-            heartbeatBytes[offset++] = xRaw >> 8 & 255;
-            heartbeatBytes[offset++] = xRaw & 255;
-            const yRaw = encodeCoord14(move.y);
-            heartbeatBytes[offset++] = yRaw >> 8 & 255;
-            heartbeatBytes[offset++] = yRaw & 255;
-            const zRaw = encodeCoord14(move.z);
-            heartbeatBytes[offset++] = zRaw >> 8 & 255;
-            heartbeatBytes[offset++] = zRaw & 255;
-            if (move.vrfOutputBytes && move.vrfOutputBytes.length >= 4) {
-              heartbeatBytes.set(move.vrfOutputBytes.slice(0, 4), offset);
-            }
-            offset += 4;
-            const coinsClamped = Math.min(Math.max(move.coinsTotal ?? 65535, 0), 65535);
-            heartbeatBytes[offset++] = coinsClamped >> 8 & 255;
-            heartbeatBytes[offset++] = coinsClamped & 255;
-            heartbeatBytes[offset++] = 0;
-            heartbeatBytes[offset++] = 0;
-          } else {
-            const lane = move.lane ?? 0;
-            heartbeatBytes[offset++] = (actionCode & 15) << 4 | lane & 15;
-            heartbeatBytes[offset++] = timeDelta;
-            if (move.vrfOutputBytes && move.vrfOutputBytes.length >= 4) {
-              heartbeatBytes.set(move.vrfOutputBytes.slice(0, 4), offset);
-            }
-            offset += 4;
-            const isGameEvent = move.isGameEvent === true || move.eventData != null;
-            const coinsTotal = isGameEvent ? move.eventData?.total ?? move.eventData?.coinsRemaining ?? move.coinsTotal ?? move.coinsRemaining ?? 0 : move.subId ?? 65535;
-            const coinsClamped = Math.min(Math.max(coinsTotal ?? 0, 0), 65535);
-            heartbeatBytes[offset++] = coinsClamped >> 8 & 255;
-            heartbeatBytes[offset++] = coinsClamped & 255;
-          }
+          const vrfOutput = move.vrfOutput ?? (move.vrfOutputBytes && move.vrfOutputBytes.length >= 4 ? bytesToHex(move.vrfOutputBytes.slice(0, 4)) : "");
+          const isGameEvent = move.isGameEvent === true || move.eventData != null;
+          const valueForStandard = isGameEvent ? move.eventData?.total ?? move.eventData?.coinsRemaining ?? move.coinsTotal ?? move.coinsRemaining ?? 0 : move.subId ?? 65535;
+          const valueClamped = Math.min(Math.max(valueForStandard ?? 0, 0), 65535);
+          const coinsClamped = Math.min(Math.max(move.coinsTotal ?? 65535, 0), 65535);
+          const normalizedMove = {
+            action: move.action,
+            lane: move.lane ?? 0,
+            timeDelta,
+            vrfOutput,
+            x: move.x,
+            y: move.y,
+            z: move.z,
+            coinsTotal: coinsClamped,
+            subId: valueClamped
+          };
+          offset = this._packer.writeMoveToBuffer(heartbeatBytes, offset, normalizedMove);
         }
         if (deltaFlags & ANCHOR.DELTA_FLAG_BTC) {
           heartbeatBytes.set(pending.btc.slice(0, 32), offset);
