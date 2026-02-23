@@ -299,6 +299,15 @@
       </div>
     </div>
 
+    <div id="lobby-chat-section" class="section hidden">
+      <div class="section-title">Lobby chat</div>
+      <div class="funding-row">
+        <input type="text" id="lobby-message-input" placeholder="Type a message" style="flex: 1; min-width: 0;" />
+        <button type="button" id="btn-send-message">Send</button>
+        <button type="button" id="btn-send-10x">Send 10x</button>
+      </div>
+    </div>
+
     <div id="loading-actions" class="loading-overlay hidden">
       <div class="spinner"></div>
       <span id="loading-actions-text">Working...</span>
@@ -319,6 +328,7 @@
     let engine = null;
     let balancePollTimer = null;
     let lastJoinCode = null;
+    let lastLoggedState = null;
 
     const logContainer = document.getElementById("log-container");
     const initSection = document.getElementById("init-section");
@@ -341,6 +351,7 @@
     const btnCloseLobby = document.getElementById("btn-close-lobby");
     const loadingActions = document.getElementById("loading-actions");
     const loadingActionsText = document.getElementById("loading-actions-text");
+    const lobbyChatSection = document.getElementById("lobby-chat-section");
 
     function log(message, type = "info") {
       const entry = document.createElement("div");
@@ -395,6 +406,7 @@
       hostActions.classList.toggle("hidden", role !== "host");
       joinerActions.classList.toggle("hidden", role !== "joiner");
       leaveArea.classList.toggle("hidden", !inLobby);
+      lobbyChatSection.classList.toggle("hidden", !inLobby);
       btnCloseLobby.classList.toggle("hidden", role !== "host" || state !== "HOSTING");
     }
 
@@ -462,15 +474,28 @@
         document.getElementById("faucet-link").setAttribute("href", FAUCET_URL);
         setUIReady(true);
         if (engine.on) {
-          engine.on("lobbyUpdated", () => {
+          engine.on("lobbyUpdated", (data) => {
+            const state = data?.state;
+            if (state === "MEMBER" && lastLoggedState !== "MEMBER") {
+              log("Joined lobby.");
+              lastLoggedState = "MEMBER";
+            } else if (state) {
+              lastLoggedState = state;
+            }
             updateInstructions();
             updateStateBadge();
             updateActionVisibility();
           });
           engine.on("lobbyClosed", () => {
+            lastLoggedState = null;
             updateInstructions();
             updateStateBadge();
             updateActionVisibility();
+          });
+          engine.on("messageReceived", (data) => {
+            const from = data?.senderName || data?.senderId || "?";
+            const text = typeof data?.text === "string" ? data.text : (data?.text != null ? String(data.text) : "");
+            log("Message from " + from + ": " + text);
           });
         }
         log("Initialized. Address: " + (engine.address ? engine.address.slice(0, 20) + "..." : "--"));
@@ -575,13 +600,13 @@
       }
       if (!engine) return;
       showLoadingActions(true, "Joining...");
+      log("Join requested. Waiting for host to accept...");
       try {
         const displayName = "Joiner-" + Math.random().toString(36).slice(2, 8);
         await engine.joinLobby(code, displayName);
         updateInstructions();
         updateStateBadge();
         updateActionVisibility();
-        log("Join requested. Waiting for host to accept...");
       } catch (e) {
         log("Join failed: " + (e?.message || e));
       } finally {
@@ -618,6 +643,46 @@
         log("Close lobby failed: " + (e?.message || e));
       } finally {
         showLoadingActions(false);
+      }
+    };
+
+    const lobbyMessageInput = document.getElementById("lobby-message-input");
+    document.getElementById("btn-send-message").onclick = async () => {
+      if (!engine) return;
+      let text = lobbyMessageInput?.value?.trim();
+      if (!text) {
+        log("Enter a message.");
+        return;
+      }
+      try {
+        await engine.sendLobbyMessage(text);
+        const truncated = text.length > 40 ? text.slice(0, 37) + "..." : text;
+        log("Sent: " + truncated);
+      } catch (e) {
+        log("Send failed: " + (e?.message || e));
+      }
+    };
+
+    document.getElementById("btn-send-10x").onclick = async () => {
+      if (!engine) return;
+      let text = lobbyMessageInput?.value?.trim() || "Stress test " + Date.now();
+      const btn = document.getElementById("btn-send-10x");
+      btn.disabled = true;
+      log("Sending 10 messages...");
+      let sent = 0;
+      try {
+        for (let i = 0; i < 10; i++) {
+          try {
+            await engine.sendLobbyMessage(text);
+            sent++;
+          } catch (e) {
+            log("Send 10x: " + sent + "/10, then failed: " + (e?.message || e));
+            break;
+          }
+        }
+        if (sent === 10) log("Sent 10/10.");
+      } finally {
+        btn.disabled = false;
       }
     };
 

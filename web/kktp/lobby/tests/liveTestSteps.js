@@ -30,7 +30,9 @@ export function getInstructions(role, state, ready = false) {
       case "HOSTING":
         return (
           "4. Wait for the Joiner to join. You should see them in the member list.\n" +
-          "5. When done, click Leave Lobby (or Close Lobby) to end the test."
+          "5. Send a message in Lobby chat and confirm the other peer sees it in the log.\n" +
+          "6. Optionally click Send 10x to test rapid messages.\n" +
+          "7. When done, click Leave Lobby (or Close Lobby) to end the test."
         );
       default:
         return "Follow the steps above. Use Leave Lobby or Close Lobby when done.";
@@ -48,9 +50,10 @@ export function getInstructions(role, state, ready = false) {
         return "3. Wait for \"In Lobby\" (may take a few seconds).";
       case "MEMBER":
         return (
-          "4. You are in the lobby. To test re-join: click Leave Lobby.\n" +
-          "5. Paste the same join code again and click Join Lobby to re-join.\n" +
-          "6. When done, click Leave Lobby."
+          "4. You are in the lobby. Send a message in Lobby chat and confirm the Host sees it in the log.\n" +
+          "5. Optionally click Send 10x to test rapid messages.\n" +
+          "6. To test re-join: click Leave Lobby, paste the same join code again and click Join Lobby.\n" +
+          "7. When done, click Leave Lobby."
         );
       default:
         return "Follow the steps above. Paste join code and click Join Lobby.";
