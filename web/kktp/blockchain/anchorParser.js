@@ -2,8 +2,8 @@
  * anchorParser.js - Decode anchor payloads into human-readable output
  */
 
-import { ANCHOR, CODE_TO_ACTION } from "../core/constants.js";
-import { hexToBytes, bytesToHex, truncateHex, groupHex } from "../core/conversions.js";
+import { ANCHOR, CODE_TO_ACTION, formatOutcome } from "../core/constants.js";
+import { hexToBytes, bytesToHex, truncateHex, groupHex, readUint32BE, readBigUint64BE } from "../core/conversions.js";
 import { decodeMovePacket } from "./protocol/movePacketDecoder.js";
 
 export function parseAnchor(anchorItem) {
@@ -223,34 +223,9 @@ function formatAnchorPayload(anchorItem) {
   ].join("\n");
 }
 
-function readUint32BE(bytes, offset) {
-  return (
-    (bytes[offset] << 24) |
-    (bytes[offset + 1] << 16) |
-    (bytes[offset + 2] << 8) |
-    bytes[offset + 3]
-  ) >>> 0;
-}
-
-function readBigUint64BE(bytes, offset) {
-  let result = 0n;
-  for (let i = 0; i < 8; i++) {
-    result = (result << 8n) | BigInt(bytes[offset + i]);
-  }
-  return result.toString();
-}
-
 function formatDeltaFlags(flags) {
   const parts = [];
   if (flags & ANCHOR.DELTA_FLAG_BTC) parts.push("btc");
   if (flags & ANCHOR.DELTA_FLAG_NIST) parts.push("nist");
   return parts.length ? parts.join(", ") : "none";
-}
-
-function formatOutcome(outcomeCode) {
-  if (outcomeCode === ANCHOR.OUTCOME_COMPLETE) return "complete";
-  if (outcomeCode === ANCHOR.OUTCOME_FORFEIT) return "forfeit";
-  if (outcomeCode === ANCHOR.OUTCOME_TIMEOUT) return "timeout";
-  if (outcomeCode === ANCHOR.OUTCOME_CHEAT) return "cheat";
-  return "unknown";
 }

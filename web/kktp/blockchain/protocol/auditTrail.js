@@ -2,9 +2,10 @@
  * auditTrail.js - Audit/export data builder
  */
 
-import { ANCHOR, BLOCKCHAIN } from "../../core/constants.js";
+import { ANCHOR, BLOCKCHAIN, formatOutcome } from "../../core/constants.js";
 import { hexToBytes, bytesToHex } from "../../core/conversions.js";
 import { parseHeartbeatHex as _sharedParseHB } from "../anchor/heartbeatParser.js";
+import { parseGenesisPayloadHex, parseFinalPayloadHex } from "./anchorPayloadParser.js";
 
 export class AuditTrail {
   constructor({ kaspaLink, packer }) {
@@ -546,48 +547,20 @@ export class AuditTrail {
 
   /**
    * Parse a genesis anchor payload (hex after prefix+tag).
-   * Layout: version(1) + type(1) + gameIdHash(32) + hashedSeed(32)
-   *       + btcHashes(6×32) + startDaa(8) + endDaa(8) + nistIndex(8)
-   *       + nistOutputHash(64) + nistSignature(512) = 858 bytes
+   * Delegates to anchorPayloadParser; filters btcBlockHashes to non-zero for legacy shape.
    * @private
    */
   static _parseGenesisHex(hex) {
     if (!hex) return null;
-    try {
-      const bytes = hexToBytes(hex);
-      if (bytes.length < ANCHOR.GENESIS_BASE_SIZE) return null;
-
-      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      let off = 0;
-
-      const version = bytes[off++];
-      const anchorType = bytes[off++];
-      if (anchorType !== ANCHOR.TYPE_GENESIS) return null;
-
-      const gameIdHash = bytesToHex(bytes.slice(off, off + 32)); off += 32;
-      const hashedSeed = bytesToHex(bytes.slice(off, off + 32)); off += 32;
-
-      const btcBlockHashes = [];
-      for (let i = 0; i < ANCHOR.BTC_BLOCK_COUNT; i++) {
-        const h = bytesToHex(bytes.slice(off, off + 32));
-        if (h !== "0".repeat(64)) btcBlockHashes.push(h);
-        off += 32;
-      }
-
-      const startDaaScore = Number(view.getBigUint64(off, false)); off += 8;
-      const endDaaScore = Number(view.getBigUint64(off, false)); off += 8;
-      const nistPulseIndex = Number(view.getBigUint64(off, false)); off += 8;
-
-      const nistOutputHash = bytesToHex(bytes.slice(off, off + 64)); off += 64;
-      const nistSignature = bytesToHex(bytes.slice(off, off + 512)); off += 512;
-      const hasNistSignature = nistSignature !== "0".repeat(1024);
-
-      return {
-        version, gameIdHash, hashedSeed, btcBlockHashes,
-        startDaaScore, endDaaScore,
-        nistPulseIndex, nistOutputHash, nistSignature, hasNistSignature,
-      };
-    } catch { return null; }
+    const parsed = parseGenesisPayloadHex(hex);
+    if (!parsed || parsed.anchorType !== ANCHOR.TYPE_GENESIS) return null;
+    const btcBlockHashes = parsed.btcBlockHashes.filter(
+      (h) => h !== "0".repeat(64),
+    );
+    return {
+      ...parsed,
+      btcBlockHashes,
+    };
   }
 
   /**
@@ -621,49 +594,26 @@ export class AuditTrail {
 
   /**
    * Parse a final anchor payload (hex after prefix+tag).
-   * Layout: version(1) + type(1) + finalMerkleRoot(32) + genesisTxId(32)
-   *       + prevTxId(32) + resultLeafHash(32) + finalScore(4)
-   *       + coinsCollected(4) + raceTimeMs(4) + outcome(1) + totalMoves(1) = 144
+   * Delegates to anchorPayloadParser; adds outcomeLabel for legacy shape.
    * @private
    */
   static _parseFinalHex(hex) {
     if (!hex) return null;
-    try {
-      const bytes = hexToBytes(hex);
-      if (bytes.length < ANCHOR.FINAL_SIZE) return null;
-
-      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      let off = 0;
-
-      const version = bytes[off++];
-      const anchorType = bytes[off++];
-      if (anchorType !== ANCHOR.TYPE_FINAL) return null;
-
-      const finalMerkleRoot = bytesToHex(bytes.slice(off, off + 32)); off += 32;
-      const genesisTxId = bytesToHex(bytes.slice(off, off + 32)); off += 32;
-      const prevTxId = bytesToHex(bytes.slice(off, off + 32)); off += 32;
-      const resultLeafHash = bytesToHex(bytes.slice(off, off + 32)); off += 32;
-
-      const finalScore = view.getUint32(off, false); off += 4;
-      const coinsCollected = view.getUint32(off, false); off += 4;
-      const raceTimeMs = view.getUint32(off, false); off += 4;
-      const outcome = bytes[off++];
-      const totalMoves = bytes[off++];
-
-      const outcomeLabels = {
-        [ANCHOR.OUTCOME_COMPLETE]: "complete",
-        [ANCHOR.OUTCOME_FORFEIT]: "forfeit",
-        [ANCHOR.OUTCOME_TIMEOUT]: "timeout",
-        [ANCHOR.OUTCOME_CHEAT]: "cheat",
-      };
-
-      return {
-        version, finalMerkleRoot, genesisTxId, prevTxId, resultLeafHash,
-        finalScore, coinsCollected, raceTimeMs,
-        outcome, totalMoves,
-        outcomeLabel: outcomeLabels[outcome] || "unknown",
-      };
-    } catch { return null; }
+    const parsed = parseFinalPayloadHex(hex);
+    if (!parsed || parsed.anchorType !== ANCHOR.TYPE_FINAL) return null;
+    return {
+      version: parsed.version,
+      finalMerkleRoot: parsed.merkleRoot,
+      genesisTxId: parsed.genesisTxId,
+      prevTxId: parsed.prevTxId,
+      resultLeafHash: parsed.resultLeafHash,
+      finalScore: parsed.finalScore,
+      coinsCollected: parsed.coinsCollected,
+      raceTimeMs: parsed.raceTimeMs,
+      outcome: parsed.outcomeCode,
+      totalMoves: parsed.totalMoves,
+      outcomeLabel: formatOutcome(parsed.outcomeCode),
+    };
   }
 }
 

@@ -216,6 +216,19 @@ export const ANCHOR = Object.freeze({
   OUTCOME_CHEAT: 4,
 });
 
+/**
+ * Map anchor outcome code to human-readable label.
+ * @param {number} outcomeCode - ANCHOR.OUTCOME_* value
+ * @returns {string} "complete" | "forfeit" | "timeout" | "cheat" | "unknown"
+ */
+export function formatOutcome(outcomeCode) {
+  if (outcomeCode === ANCHOR.OUTCOME_COMPLETE) return "complete";
+  if (outcomeCode === ANCHOR.OUTCOME_FORFEIT) return "forfeit";
+  if (outcomeCode === ANCHOR.OUTCOME_TIMEOUT) return "timeout";
+  if (outcomeCode === ANCHOR.OUTCOME_CHEAT) return "cheat";
+  return "unknown";
+}
+
 export const BLOCKCHAIN = Object.freeze({
   ANCHOR_BATCH_MS: 500,
   ANCHOR_AMOUNT: '0.5',
@@ -263,4 +276,5 @@ export default {
   encodeCoord14,
   decodeCoord14,
   movePacketSize,
+  formatOutcome,
 };

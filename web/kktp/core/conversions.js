@@ -50,6 +50,40 @@ export function bytesToHex(bytes) {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Big-endian read helpers (no bounds checks; caller must ensure offset + size <= bytes.length)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * Read an unsigned 32-bit big-endian integer from bytes at offset.
+ * @param {Uint8Array|Array<number>} bytes
+ * @param {number} offset
+ * @returns {number} Unsigned 32-bit number.
+ */
+export function readUint32BE(bytes, offset) {
+  return (
+    ((bytes[offset] << 24) |
+      (bytes[offset + 1] << 16) |
+      (bytes[offset + 2] << 8) |
+      bytes[offset + 3]) >>>
+    0
+  );
+}
+
+/**
+ * Read an unsigned 64-bit big-endian integer from bytes at offset.
+ * @param {Uint8Array|Array<number>} bytes
+ * @param {number} offset
+ * @returns {bigint}
+ */
+export function readBigUint64BE(bytes, offset) {
+  let result = 0n;
+  for (let i = 0; i < 8; i++) {
+    result = (result << 8n) | BigInt(bytes[offset + i]);
+  }
+  return result;
+}
+
+// ─────────────────────────────────────────────────────────────
 // Hex normalization and validation
 // ─────────────────────────────────────────────────────────────
 

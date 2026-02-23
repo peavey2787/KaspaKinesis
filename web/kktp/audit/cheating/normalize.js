@@ -30,9 +30,3 @@ export function normalizeMoveHistory(audit) {
   }
   return null;
 }
-
-export function normalizeVrfProofs(audit) {
-  if (Array.isArray(audit.vrfProofs)) return audit.vrfProofs;
-  if (Array.isArray(audit.vrfProofArchive)) return audit.vrfProofArchive;
-  return null;
-}

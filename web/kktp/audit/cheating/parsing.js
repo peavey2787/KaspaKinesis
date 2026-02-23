@@ -1,10 +1,17 @@
 /**
  * parsing.js - Anchor payload parsing for cheating audit
+ *
+ * Reuses blockchain/protocol/movePacketDecoder and anchorPayloadParser
+ * for move-packet and genesis/final layout (single source of truth).
  */
 
-import { ANCHOR, MOVE_ACTION_CODE, decodeCoord14 } from "../../core/constants.js";
-import { bytesToHex, hexToBytes } from "../../core/conversions.js";
-import { readBigUint64BE, readUint32BE } from "./utils.js";
+import { ANCHOR, CODE_TO_ACTION } from "../../core/constants.js";
+import { bytesToHex, hexToBytes, readBigUint64BE } from "../../core/conversions.js";
+import { decodeMovePacket } from "../../blockchain/protocol/movePacketDecoder.js";
+import {
+  parseGenesisPayloadHex,
+  parseFinalPayloadHex,
+} from "../../blockchain/protocol/anchorPayloadParser.js";
 
 export function parseAnchorByType(type, anchorHex) {
   if (!anchorHex) {
@@ -21,46 +28,21 @@ export function parseAnchorByType(type, anchorHex) {
 }
 
 export function parseGenesisAnchor(anchorHex) {
-  const bytes = hexToBytes(anchorHex);
-  if (bytes.length < ANCHOR.GENESIS_BASE_SIZE) {
+  const parsed = parseGenesisPayloadHex(anchorHex);
+  if (!parsed) {
     return { error: "genesis_payload_too_short" };
   }
-  let offset = 0;
-  const version = bytes[offset++];
-  const anchorType = bytes[offset++];
-  const gameIdHash = bytesToHex(bytes.slice(offset, offset + 32));
-  offset += 32;
-  const hashedSeed = bytesToHex(bytes.slice(offset, offset + 32));
-  offset += 32;
-
-  const btcBlockHashes = [];
-  for (let i = 0; i < ANCHOR.BTC_BLOCK_COUNT; i++) {
-    btcBlockHashes.push(bytesToHex(bytes.slice(offset, offset + 32)));
-    offset += 32;
-  }
-
-  const startDaaScore = readBigUint64BE(bytes, offset);
-  offset += 8;
-  const endDaaScore = readBigUint64BE(bytes, offset);
-  offset += 8;
-  const nistPulseIndex = readBigUint64BE(bytes, offset);
-  offset += 8;
-  const nistOutputHash = bytesToHex(bytes.slice(offset, offset + 64));
-  offset += 64;
-  const nistSignature = bytesToHex(bytes.slice(offset, offset + 512));
-  offset += 512;
-
   return {
-    version,
-    anchorType,
-    gameIdHash,
-    hashedSeed,
-    btcBlockHashes,
-    startDaaScore,
-    endDaaScore,
-    nistPulseIndex,
-    nistOutputHash,
-    nistSignature,
+    version: parsed.version,
+    anchorType: parsed.anchorType,
+    gameIdHash: parsed.gameIdHash,
+    hashedSeed: parsed.hashedSeed,
+    btcBlockHashes: parsed.btcBlockHashes,
+    startDaaScore: parsed.startDaaScore,
+    endDaaScore: parsed.endDaaScore,
+    nistPulseIndex: parsed.nistPulseIndex,
+    nistOutputHash: parsed.nistOutputHash,
+    nistSignature: parsed.nistSignature,
   };
 }
 
@@ -97,46 +79,34 @@ export function parseHeartbeatAnchor(anchorHex) {
   for (let i = 0; i < moveCount; i++) {
     if (offset >= bytes.length) break;
 
-    const actionByte = bytes[offset];
-    const actionCode = (actionByte >> 4) & 0x0f;
+    const decoded = decodeMovePacket(bytes, offset, version, CODE_TO_ACTION);
+    if (!decoded) break;
 
-    if (version >= 5 && actionCode === MOVE_ACTION_CODE) {
-      // ── Extended 16-byte MOVE packet ──
-      const pktSize = ANCHOR.MOVE_PACKET_SIZE_EXTENDED;
-      if (offset + pktSize > bytes.length) break;
-
-      const timeDelta = bytes[offset + 1];
-      const xRaw = (bytes[offset + 2] << 8) | bytes[offset + 3];
-      const yRaw = (bytes[offset + 4] << 8) | bytes[offset + 5];
-      const zRaw = (bytes[offset + 6] << 8) | bytes[offset + 7];
-      const vrfFragment = bytesToHex(bytes.slice(offset + 8, offset + 12));
-      const value = (bytes[offset + 12] << 8) | bytes[offset + 13];
-
+    const { move: m, packetSize } = decoded;
+    if (m.x !== undefined) {
       moves.push({
-        actionCode,
-        timeDelta,
-        vrfFragment,
-        x: decodeCoord14(xRaw),
-        y: decodeCoord14(yRaw),
-        z: decodeCoord14(zRaw),
-        xRaw, yRaw, zRaw,
-        value,
+        actionCode: m.actionCode,
+        timeDelta: m.timeDeltaScaled,
+        vrfFragment: m.vrfFragment,
+        x: m.x,
+        y: m.y,
+        z: m.z,
+        xRaw: m.xRaw,
+        yRaw: m.yRaw,
+        zRaw: m.zRaw,
+        value: m.value,
       });
-
-      offset += pktSize;
     } else {
-      // ── Standard 8-byte packet ──
-      if (offset + ANCHOR.MOVE_PACKET_SIZE > bytes.length) break;
-
-      const lane = actionByte & 0x0f;
-      const timeDelta = bytes[offset + 1];
-      const vrfFragment = bytesToHex(bytes.slice(offset + 2, offset + 6));
-      const coinsTotal = (bytes[offset + 6] << 8) | bytes[offset + 7];
-
-      moves.push({ actionCode, lane, timeDelta, vrfFragment, coinsTotal, value: coinsTotal });
-
-      offset += ANCHOR.MOVE_PACKET_SIZE;
+      moves.push({
+        actionCode: m.actionCode,
+        lane: m.lane,
+        timeDelta: m.timeDeltaScaled,
+        vrfFragment: m.vrfFragment,
+        coinsTotal: m.value,
+        value: m.value,
+      });
     }
+    offset += packetSize;
   }
 
   let btcDeltaHash = null;
@@ -176,22 +146,20 @@ export function parseHeartbeatAnchor(anchorHex) {
 }
 
 export function parseFinalAnchor(anchorHex) {
-  const bytes = hexToBytes(anchorHex);
-  if (bytes.length < ANCHOR.FINAL_SIZE) {
+  const parsed = parseFinalPayloadHex(anchorHex);
+  if (!parsed) {
     return { error: "final_payload_too_short" };
   }
-
-  const anchorType = bytes[1];
   return {
-    anchorType,
-    merkleRoot: bytesToHex(bytes.slice(2, 34)),
-    genesisTxId: bytesToHex(bytes.slice(34, 66)),
-    prevTxId: bytesToHex(bytes.slice(66, 98)),
-    resultLeafHash: bytesToHex(bytes.slice(98, 130)),
-    finalScore: readUint32BE(bytes, 130),
-    coinsCollected: readUint32BE(bytes, 134),
-    raceTimeMs: readUint32BE(bytes, 138),
-    outcomeCode: bytes[142],
-    totalMoves: bytes[143],
+    anchorType: parsed.anchorType,
+    merkleRoot: parsed.merkleRoot,
+    genesisTxId: parsed.genesisTxId,
+    prevTxId: parsed.prevTxId,
+    resultLeafHash: parsed.resultLeafHash,
+    finalScore: parsed.finalScore,
+    coinsCollected: parsed.coinsCollected,
+    raceTimeMs: parsed.raceTimeMs,
+    outcomeCode: parsed.outcomeCode,
+    totalMoves: parsed.totalMoves,
   };
 }

@@ -13289,6 +13289,7 @@ __export(constants_exports, {
   decodeCoord14: () => decodeCoord14,
   default: () => constants_default,
   encodeCoord14: () => encodeCoord14,
+  formatOutcome: () => formatOutcome,
   movePacketSize: () => movePacketSize
 });
 function buildActionMaps(custom = {}) {
@@ -13321,6 +13322,13 @@ function encodeCoord14(value) {
 function decodeCoord14(raw) {
   const v = raw & 16383;
   return (v >= 8192 ? v - 16384 : v) / 100;
+}
+function formatOutcome(outcomeCode) {
+  if (outcomeCode === ANCHOR.OUTCOME_COMPLETE) return "complete";
+  if (outcomeCode === ANCHOR.OUTCOME_FORFEIT) return "forfeit";
+  if (outcomeCode === ANCHOR.OUTCOME_TIMEOUT) return "timeout";
+  if (outcomeCode === ANCHOR.OUTCOME_CHEAT) return "cheat";
+  return "unknown";
 }
 function movePacketSize(actionCode) {
   return actionCode === MOVE_ACTION_CODE ? ANCHOR.MOVE_PACKET_SIZE_EXTENDED : ANCHOR.MOVE_PACKET_SIZE;
@@ -13460,6 +13468,7 @@ var init_constants = __esm({
       OUTCOME_TIMEOUT: 3,
       OUTCOME_CHEAT: 4
     });
+    __name(formatOutcome, "formatOutcome");
     BLOCKCHAIN = Object.freeze({
       ANCHOR_BATCH_MS: 500,
       ANCHOR_AMOUNT: "0.5",
@@ -13493,7 +13502,8 @@ var init_constants = __esm({
       buildActionMaps,
       encodeCoord14,
       decodeCoord14,
-      movePacketSize
+      movePacketSize,
+      formatOutcome
     };
   }
 });
@@ -13696,6 +13706,18 @@ function bytesToHex(bytes) {
   return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 __name(bytesToHex, "bytesToHex");
+function readUint32BE(bytes, offset) {
+  return (bytes[offset] << 24 | bytes[offset + 1] << 16 | bytes[offset + 2] << 8 | bytes[offset + 3]) >>> 0;
+}
+__name(readUint32BE, "readUint32BE");
+function readBigUint64BE(bytes, offset) {
+  let result = 0n;
+  for (let i = 0; i < 8; i++) {
+    result = result << 8n | BigInt(bytes[offset + i]);
+  }
+  return result;
+}
+__name(readBigUint64BE, "readBigUint64BE");
 function normalizeHex(hex) {
   if (!hex) return "";
   const raw = typeof hex === "string" ? hex : String(hex);
@@ -35130,6 +35152,96 @@ function _parseDeltas(bytes, off, deltaFlags, view) {
 }
 __name(_parseDeltas, "_parseDeltas");
 
+// kktp/blockchain/protocol/anchorPayloadParser.js
+init_constants();
+function parseGenesisPayloadHex(hex) {
+  if (!hex) return null;
+  try {
+    const bytes = hexToBytes2(hex);
+    if (bytes.length < ANCHOR.GENESIS_BASE_SIZE) return null;
+    let off = 0;
+    const version = bytes[off++];
+    const anchorType = bytes[off++];
+    const gameIdHash = bytesToHex(bytes.slice(off, off + 32));
+    off += 32;
+    const hashedSeed = bytesToHex(bytes.slice(off, off + 32));
+    off += 32;
+    const btcBlockHashes = [];
+    for (let i = 0; i < ANCHOR.BTC_BLOCK_COUNT; i++) {
+      btcBlockHashes.push(bytesToHex(bytes.slice(off, off + 32)));
+      off += 32;
+    }
+    const startDaaScore = readBigUint64BE(bytes, off);
+    off += 8;
+    const endDaaScore = readBigUint64BE(bytes, off);
+    off += 8;
+    const nistPulseIndex = readBigUint64BE(bytes, off);
+    off += 8;
+    const nistOutputHash = bytesToHex(bytes.slice(off, off + 64));
+    off += 64;
+    const nistSignature = bytesToHex(bytes.slice(off, off + 512));
+    const hasNistSignature = nistSignature !== "0".repeat(1024);
+    return {
+      version,
+      anchorType,
+      gameIdHash,
+      hashedSeed,
+      btcBlockHashes,
+      startDaaScore,
+      endDaaScore,
+      nistPulseIndex,
+      nistOutputHash,
+      nistSignature,
+      hasNistSignature
+    };
+  } catch {
+    return null;
+  }
+}
+__name(parseGenesisPayloadHex, "parseGenesisPayloadHex");
+function parseFinalPayloadHex(hex) {
+  if (!hex) return null;
+  try {
+    const bytes = hexToBytes2(hex);
+    if (bytes.length < ANCHOR.FINAL_SIZE) return null;
+    let off = 0;
+    const version = bytes[off++];
+    const anchorType = bytes[off++];
+    const merkleRoot = bytesToHex(bytes.slice(off, off + 32));
+    off += 32;
+    const genesisTxId = bytesToHex(bytes.slice(off, off + 32));
+    off += 32;
+    const prevTxId = bytesToHex(bytes.slice(off, off + 32));
+    off += 32;
+    const resultLeafHash = bytesToHex(bytes.slice(off, off + 32));
+    off += 32;
+    const finalScore = readUint32BE(bytes, off);
+    off += 4;
+    const coinsCollected = readUint32BE(bytes, off);
+    off += 4;
+    const raceTimeMs = readUint32BE(bytes, off);
+    off += 4;
+    const outcomeCode = bytes[off++];
+    const totalMoves = bytes[off++];
+    return {
+      version,
+      anchorType,
+      merkleRoot,
+      genesisTxId,
+      prevTxId,
+      resultLeafHash,
+      finalScore,
+      coinsCollected,
+      raceTimeMs,
+      outcomeCode,
+      totalMoves
+    };
+  } catch {
+    return null;
+  }
+}
+__name(parseFinalPayloadHex, "parseFinalPayloadHex");
+
 // kktp/blockchain/protocol/auditTrail.js
 var _AuditTrail = class _AuditTrail {
   constructor({ kaspaLink, packer }) {
@@ -35614,57 +35726,20 @@ var _AuditTrail = class _AuditTrail {
   }
   /**
    * Parse a genesis anchor payload (hex after prefix+tag).
-   * Layout: version(1) + type(1) + gameIdHash(32) + hashedSeed(32)
-   *       + btcHashes(6×32) + startDaa(8) + endDaa(8) + nistIndex(8)
-   *       + nistOutputHash(64) + nistSignature(512) = 858 bytes
+   * Delegates to anchorPayloadParser; filters btcBlockHashes to non-zero for legacy shape.
    * @private
    */
   static _parseGenesisHex(hex) {
     if (!hex) return null;
-    try {
-      const bytes = hexToBytes2(hex);
-      if (bytes.length < ANCHOR.GENESIS_BASE_SIZE) return null;
-      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      let off = 0;
-      const version = bytes[off++];
-      const anchorType = bytes[off++];
-      if (anchorType !== ANCHOR.TYPE_GENESIS) return null;
-      const gameIdHash = bytesToHex(bytes.slice(off, off + 32));
-      off += 32;
-      const hashedSeed = bytesToHex(bytes.slice(off, off + 32));
-      off += 32;
-      const btcBlockHashes = [];
-      for (let i = 0; i < ANCHOR.BTC_BLOCK_COUNT; i++) {
-        const h = bytesToHex(bytes.slice(off, off + 32));
-        if (h !== "0".repeat(64)) btcBlockHashes.push(h);
-        off += 32;
-      }
-      const startDaaScore = Number(view.getBigUint64(off, false));
-      off += 8;
-      const endDaaScore = Number(view.getBigUint64(off, false));
-      off += 8;
-      const nistPulseIndex = Number(view.getBigUint64(off, false));
-      off += 8;
-      const nistOutputHash = bytesToHex(bytes.slice(off, off + 64));
-      off += 64;
-      const nistSignature = bytesToHex(bytes.slice(off, off + 512));
-      off += 512;
-      const hasNistSignature = nistSignature !== "0".repeat(1024);
-      return {
-        version,
-        gameIdHash,
-        hashedSeed,
-        btcBlockHashes,
-        startDaaScore,
-        endDaaScore,
-        nistPulseIndex,
-        nistOutputHash,
-        nistSignature,
-        hasNistSignature
-      };
-    } catch {
-      return null;
-    }
+    const parsed = parseGenesisPayloadHex(hex);
+    if (!parsed || parsed.anchorType !== ANCHOR.TYPE_GENESIS) return null;
+    const btcBlockHashes = parsed.btcBlockHashes.filter(
+      (h) => h !== "0".repeat(64)
+    );
+    return {
+      ...parsed,
+      btcBlockHashes
+    };
   }
   /**
    * Parse a heartbeat anchor payload (hex after prefix+tag).
@@ -35692,59 +35767,26 @@ var _AuditTrail = class _AuditTrail {
   }
   /**
    * Parse a final anchor payload (hex after prefix+tag).
-   * Layout: version(1) + type(1) + finalMerkleRoot(32) + genesisTxId(32)
-   *       + prevTxId(32) + resultLeafHash(32) + finalScore(4)
-   *       + coinsCollected(4) + raceTimeMs(4) + outcome(1) + totalMoves(1) = 144
+   * Delegates to anchorPayloadParser; adds outcomeLabel for legacy shape.
    * @private
    */
   static _parseFinalHex(hex) {
     if (!hex) return null;
-    try {
-      const bytes = hexToBytes2(hex);
-      if (bytes.length < ANCHOR.FINAL_SIZE) return null;
-      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      let off = 0;
-      const version = bytes[off++];
-      const anchorType = bytes[off++];
-      if (anchorType !== ANCHOR.TYPE_FINAL) return null;
-      const finalMerkleRoot = bytesToHex(bytes.slice(off, off + 32));
-      off += 32;
-      const genesisTxId = bytesToHex(bytes.slice(off, off + 32));
-      off += 32;
-      const prevTxId = bytesToHex(bytes.slice(off, off + 32));
-      off += 32;
-      const resultLeafHash = bytesToHex(bytes.slice(off, off + 32));
-      off += 32;
-      const finalScore = view.getUint32(off, false);
-      off += 4;
-      const coinsCollected = view.getUint32(off, false);
-      off += 4;
-      const raceTimeMs = view.getUint32(off, false);
-      off += 4;
-      const outcome = bytes[off++];
-      const totalMoves = bytes[off++];
-      const outcomeLabels = {
-        [ANCHOR.OUTCOME_COMPLETE]: "complete",
-        [ANCHOR.OUTCOME_FORFEIT]: "forfeit",
-        [ANCHOR.OUTCOME_TIMEOUT]: "timeout",
-        [ANCHOR.OUTCOME_CHEAT]: "cheat"
-      };
-      return {
-        version,
-        finalMerkleRoot,
-        genesisTxId,
-        prevTxId,
-        resultLeafHash,
-        finalScore,
-        coinsCollected,
-        raceTimeMs,
-        outcome,
-        totalMoves,
-        outcomeLabel: outcomeLabels[outcome] || "unknown"
-      };
-    } catch {
-      return null;
-    }
+    const parsed = parseFinalPayloadHex(hex);
+    if (!parsed || parsed.anchorType !== ANCHOR.TYPE_FINAL) return null;
+    return {
+      version: parsed.version,
+      finalMerkleRoot: parsed.merkleRoot,
+      genesisTxId: parsed.genesisTxId,
+      prevTxId: parsed.prevTxId,
+      resultLeafHash: parsed.resultLeafHash,
+      finalScore: parsed.finalScore,
+      coinsCollected: parsed.coinsCollected,
+      raceTimeMs: parsed.raceTimeMs,
+      outcome: parsed.outcomeCode,
+      totalMoves: parsed.totalMoves,
+      outcomeLabel: formatOutcome(parsed.outcomeCode)
+    };
   }
 };
 __name(_AuditTrail, "AuditTrail");
@@ -37245,18 +37287,6 @@ function addWarning(warnings, warning) {
   if (warning && !warnings.includes(warning)) warnings.push(warning);
 }
 __name(addWarning, "addWarning");
-function readUint32BE(bytes, offset) {
-  return (bytes[offset] << 24 | bytes[offset + 1] << 16 | bytes[offset + 2] << 8 | bytes[offset + 3]) >>> 0;
-}
-__name(readUint32BE, "readUint32BE");
-function readBigUint64BE(bytes, offset) {
-  let result = 0n;
-  for (let i = 0; i < 8; i++) {
-    result = result << 8n | BigInt(bytes[offset + i]);
-  }
-  return result;
-}
-__name(readBigUint64BE, "readBigUint64BE");
 function getTimeDelta(move) {
   if (Number.isFinite(move?.timeDelta)) return move.timeDelta;
   return null;
@@ -37699,14 +37729,6 @@ __name(normalizeMoveHistory, "normalizeMoveHistory");
 
 // kktp/audit/cheating/outcome.js
 init_constants();
-function formatOutcome(outcomeCode) {
-  if (outcomeCode === ANCHOR.OUTCOME_COMPLETE) return "complete";
-  if (outcomeCode === ANCHOR.OUTCOME_FORFEIT) return "forfeit";
-  if (outcomeCode === ANCHOR.OUTCOME_TIMEOUT) return "timeout";
-  if (outcomeCode === ANCHOR.OUTCOME_CHEAT) return "cheat";
-  return "unknown";
-}
-__name(formatOutcome, "formatOutcome");
 
 // kktp/audit/cheating/parsing.js
 init_constants();
@@ -37725,43 +37747,21 @@ function parseAnchorByType(type, anchorHex) {
 }
 __name(parseAnchorByType, "parseAnchorByType");
 function parseGenesisAnchor(anchorHex) {
-  const bytes = hexToBytes2(anchorHex);
-  if (bytes.length < ANCHOR.GENESIS_BASE_SIZE) {
+  const parsed = parseGenesisPayloadHex(anchorHex);
+  if (!parsed) {
     return { error: "genesis_payload_too_short" };
   }
-  let offset = 0;
-  const version = bytes[offset++];
-  const anchorType = bytes[offset++];
-  const gameIdHash = bytesToHex(bytes.slice(offset, offset + 32));
-  offset += 32;
-  const hashedSeed = bytesToHex(bytes.slice(offset, offset + 32));
-  offset += 32;
-  const btcBlockHashes = [];
-  for (let i = 0; i < ANCHOR.BTC_BLOCK_COUNT; i++) {
-    btcBlockHashes.push(bytesToHex(bytes.slice(offset, offset + 32)));
-    offset += 32;
-  }
-  const startDaaScore = readBigUint64BE(bytes, offset);
-  offset += 8;
-  const endDaaScore = readBigUint64BE(bytes, offset);
-  offset += 8;
-  const nistPulseIndex = readBigUint64BE(bytes, offset);
-  offset += 8;
-  const nistOutputHash = bytesToHex(bytes.slice(offset, offset + 64));
-  offset += 64;
-  const nistSignature = bytesToHex(bytes.slice(offset, offset + 512));
-  offset += 512;
   return {
-    version,
-    anchorType,
-    gameIdHash,
-    hashedSeed,
-    btcBlockHashes,
-    startDaaScore,
-    endDaaScore,
-    nistPulseIndex,
-    nistOutputHash,
-    nistSignature
+    version: parsed.version,
+    anchorType: parsed.anchorType,
+    gameIdHash: parsed.gameIdHash,
+    hashedSeed: parsed.hashedSeed,
+    btcBlockHashes: parsed.btcBlockHashes,
+    startDaaScore: parsed.startDaaScore,
+    endDaaScore: parsed.endDaaScore,
+    nistPulseIndex: parsed.nistPulseIndex,
+    nistOutputHash: parsed.nistOutputHash,
+    nistSignature: parsed.nistSignature
   };
 }
 __name(parseGenesisAnchor, "parseGenesisAnchor");
@@ -37790,39 +37790,33 @@ function parseHeartbeatAnchor(anchorHex) {
   const moves = [];
   for (let i = 0; i < moveCount; i++) {
     if (offset >= bytes.length) break;
-    const actionByte = bytes[offset];
-    const actionCode = actionByte >> 4 & 15;
-    if (version >= 5 && actionCode === MOVE_ACTION_CODE) {
-      const pktSize = ANCHOR.MOVE_PACKET_SIZE_EXTENDED;
-      if (offset + pktSize > bytes.length) break;
-      const timeDelta = bytes[offset + 1];
-      const xRaw = bytes[offset + 2] << 8 | bytes[offset + 3];
-      const yRaw = bytes[offset + 4] << 8 | bytes[offset + 5];
-      const zRaw = bytes[offset + 6] << 8 | bytes[offset + 7];
-      const vrfFragment = bytesToHex(bytes.slice(offset + 8, offset + 12));
-      const value = bytes[offset + 12] << 8 | bytes[offset + 13];
+    const decoded = decodeMovePacket(bytes, offset, version, CODE_TO_ACTION);
+    if (!decoded) break;
+    const { move: m, packetSize } = decoded;
+    if (m.x !== void 0) {
       moves.push({
-        actionCode,
-        timeDelta,
-        vrfFragment,
-        x: decodeCoord14(xRaw),
-        y: decodeCoord14(yRaw),
-        z: decodeCoord14(zRaw),
-        xRaw,
-        yRaw,
-        zRaw,
-        value
+        actionCode: m.actionCode,
+        timeDelta: m.timeDeltaScaled,
+        vrfFragment: m.vrfFragment,
+        x: m.x,
+        y: m.y,
+        z: m.z,
+        xRaw: m.xRaw,
+        yRaw: m.yRaw,
+        zRaw: m.zRaw,
+        value: m.value
       });
-      offset += pktSize;
     } else {
-      if (offset + ANCHOR.MOVE_PACKET_SIZE > bytes.length) break;
-      const lane = actionByte & 15;
-      const timeDelta = bytes[offset + 1];
-      const vrfFragment = bytesToHex(bytes.slice(offset + 2, offset + 6));
-      const coinsTotal = bytes[offset + 6] << 8 | bytes[offset + 7];
-      moves.push({ actionCode, lane, timeDelta, vrfFragment, coinsTotal, value: coinsTotal });
-      offset += ANCHOR.MOVE_PACKET_SIZE;
+      moves.push({
+        actionCode: m.actionCode,
+        lane: m.lane,
+        timeDelta: m.timeDeltaScaled,
+        vrfFragment: m.vrfFragment,
+        coinsTotal: m.value,
+        value: m.value
+      });
     }
+    offset += packetSize;
   }
   let btcDeltaHash = null;
   let nistDelta = null;
@@ -37858,22 +37852,21 @@ function parseHeartbeatAnchor(anchorHex) {
 }
 __name(parseHeartbeatAnchor, "parseHeartbeatAnchor");
 function parseFinalAnchor(anchorHex) {
-  const bytes = hexToBytes2(anchorHex);
-  if (bytes.length < ANCHOR.FINAL_SIZE) {
+  const parsed = parseFinalPayloadHex(anchorHex);
+  if (!parsed) {
     return { error: "final_payload_too_short" };
   }
-  const anchorType = bytes[1];
   return {
-    anchorType,
-    merkleRoot: bytesToHex(bytes.slice(2, 34)),
-    genesisTxId: bytesToHex(bytes.slice(34, 66)),
-    prevTxId: bytesToHex(bytes.slice(66, 98)),
-    resultLeafHash: bytesToHex(bytes.slice(98, 130)),
-    finalScore: readUint32BE(bytes, 130),
-    coinsCollected: readUint32BE(bytes, 134),
-    raceTimeMs: readUint32BE(bytes, 138),
-    outcomeCode: bytes[142],
-    totalMoves: bytes[143]
+    anchorType: parsed.anchorType,
+    merkleRoot: parsed.merkleRoot,
+    genesisTxId: parsed.genesisTxId,
+    prevTxId: parsed.prevTxId,
+    resultLeafHash: parsed.resultLeafHash,
+    finalScore: parsed.finalScore,
+    coinsCollected: parsed.coinsCollected,
+    raceTimeMs: parsed.raceTimeMs,
+    outcomeCode: parsed.outcomeCode,
+    totalMoves: parsed.totalMoves
   };
 }
 __name(parseFinalAnchor, "parseFinalAnchor");
@@ -38233,11 +38226,11 @@ function parseGenesisPayload(bytes) {
     btcBlockHashes.push(bytesToHex(bytes.slice(offset, offset + 32)));
     offset += 32;
   }
-  const startDaaScore = readBigUint64BE2(bytes, offset);
+  const startDaaScore = readBigUint64BE(bytes, offset);
   offset += 8;
-  const endDaaScore = readBigUint64BE2(bytes, offset);
+  const endDaaScore = readBigUint64BE(bytes, offset);
   offset += 8;
-  const nistPulseIndex = readBigUint64BE2(bytes, offset);
+  const nistPulseIndex = readBigUint64BE(bytes, offset);
   offset += 8;
   const nistOutputHash = bytesToHex(bytes.slice(offset, offset + 64));
   offset += 64;
@@ -38321,7 +38314,7 @@ function parseHeartbeatPayload(bytes) {
   }
   if (deltaFlags & ANCHOR.DELTA_FLAG_NIST) {
     if (offset + ANCHOR.HEARTBEAT_DELTA_NIST_SIZE <= bytes.length) {
-      const pulseIndex = readBigUint64BE2(bytes, offset);
+      const pulseIndex = readBigUint64BE(bytes, offset);
       offset += 8;
       const outputHash = bytesToHex(bytes.slice(offset, offset + 64));
       offset += 64;
@@ -38355,15 +38348,15 @@ function parseFinalPayload(bytes) {
   offset += 32;
   const resultLeafHash = bytesToHex(bytes.slice(offset, offset + 32));
   offset += 32;
-  const finalScore = readUint32BE2(bytes, offset);
+  const finalScore = readUint32BE(bytes, offset);
   offset += 4;
-  const coinsCollected = readUint32BE2(bytes, offset);
+  const coinsCollected = readUint32BE(bytes, offset);
   offset += 4;
-  const raceTimeMs = readUint32BE2(bytes, offset);
+  const raceTimeMs = readUint32BE(bytes, offset);
   offset += 4;
   const outcomeCode = bytes[offset++];
   const totalMoves = bytes[offset++];
-  const outcomeName = formatOutcome2(outcomeCode);
+  const outcomeName = formatOutcome(outcomeCode);
   lines.push(`version: ${version}`);
   lines.push(`anchorType: ${anchorType}`);
   lines.push(`merkleRoot: ${merkleRoot}`);
@@ -38396,18 +38389,6 @@ function formatAnchorPayload(anchorItem) {
   ].join("\n");
 }
 __name(formatAnchorPayload, "formatAnchorPayload");
-function readUint32BE2(bytes, offset) {
-  return (bytes[offset] << 24 | bytes[offset + 1] << 16 | bytes[offset + 2] << 8 | bytes[offset + 3]) >>> 0;
-}
-__name(readUint32BE2, "readUint32BE");
-function readBigUint64BE2(bytes, offset) {
-  let result = 0n;
-  for (let i = 0; i < 8; i++) {
-    result = result << 8n | BigInt(bytes[offset + i]);
-  }
-  return result.toString();
-}
-__name(readBigUint64BE2, "readBigUint64BE");
 function formatDeltaFlags(flags) {
   const parts = [];
   if (flags & ANCHOR.DELTA_FLAG_BTC) parts.push("btc");
@@ -38415,14 +38396,6 @@ function formatDeltaFlags(flags) {
   return parts.length ? parts.join(", ") : "none";
 }
 __name(formatDeltaFlags, "formatDeltaFlags");
-function formatOutcome2(outcomeCode) {
-  if (outcomeCode === ANCHOR.OUTCOME_COMPLETE) return "complete";
-  if (outcomeCode === ANCHOR.OUTCOME_FORFEIT) return "forfeit";
-  if (outcomeCode === ANCHOR.OUTCOME_TIMEOUT) return "timeout";
-  if (outcomeCode === ANCHOR.OUTCOME_CHEAT) return "cheat";
-  return "unknown";
-}
-__name(formatOutcome2, "formatOutcome");
 
 // kktp/protocol/schemas/discovery.json
 var discovery_default = {
