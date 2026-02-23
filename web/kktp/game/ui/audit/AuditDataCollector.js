@@ -1,5 +1,5 @@
 /**
- * AuditDataCollector.js - Audit data collection for DAG Dasher
+ * auditDataCollector.js - Audit data collection for DAG Dasher
  *
  * Single Responsibility: Collect and format audit data using kkGameEngine.
  *
@@ -8,8 +8,8 @@
  * implementation details hidden behind kkGameEngine's facade.
  */
 
-import { Logger } from '../../core/Logger.js';
-import { bytesToHex } from '../../core/CryptoUtils.js';
+import { Logger } from '../../core/logger.js';
+import { bytesToHex } from '../../core/cryptoUtils.js';
 
 const log = Logger.create('AuditDataCollector');
 

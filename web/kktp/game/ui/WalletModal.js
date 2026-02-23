@@ -1,5 +1,5 @@
 /**
- * WalletModal.js - Wallet settings modal
+ * walletModal.js - Wallet settings modal
  *
  * Features:
  * - Full wallet address display with copy button (PC + mobile)
@@ -7,9 +7,9 @@
  * - Reveal mnemonic button (requires password re-entry every time)
  */
 
-import { EventEmitter } from "../core/EventEmitter.js";
-import { Logger } from "../core/Logger.js";
-import { COLORS, UI } from "../core/Constants.js";
+import { EventEmitter } from "../core/eventEmitter.js";
+import { Logger } from "../core/logger.js";
+import { COLORS, UI } from "../core/constants.js";
 import { copyTextToClipboard } from "./copyToClipboard.js";
 
 const log = Logger.create("WalletModal");

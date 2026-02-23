@@ -1,5 +1,5 @@
 /**
- * ToastManager.js - Toast notification system
+ * toastManager.js - Toast notification system
  */
 
 import { HUD_LAYOUT, HUD_STYLES } from "../constants.js";

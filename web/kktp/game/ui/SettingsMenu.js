@@ -1,10 +1,10 @@
 /**
- * SettingsMenu.js - Audio settings overlay
+ * settingsMenu.js - Audio settings overlay
  */
 
-import { EventEmitter } from "../core/EventEmitter.js";
-import { Logger } from "../core/Logger.js";
-import { COLORS, AUDIO } from "../core/Constants.js";
+import { EventEmitter } from "../core/eventEmitter.js";
+import { Logger } from "../core/logger.js";
+import { COLORS, AUDIO } from "../core/constants.js";
 import { createMenuButton } from "./gameHud/utils/buttonFactory.js";
 
 const log = Logger.create("SettingsMenu");

@@ -2,7 +2,7 @@
  * buttonFactory.js - Reusable button creation utilities
  */
 
-import { COLORS } from "../../../core/Constants.js";
+import { COLORS } from "../../../core/constants.js";
 
 /**
  * Create a styled menu button

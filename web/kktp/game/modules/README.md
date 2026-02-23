@@ -35,44 +35,44 @@ The `modules/` folder contains **presenters** that coordinate between game state
 ## Folder Breakdown
 
 ### `modules/session/`
-**SessionController.js** - Orchestrates game session lifecycle
+**sessionController.js** - Orchestrates game session lifecycle
 - Single/multiplayer session initialization
 - DAA-based countdown management
 - Block subscription for progress tracking
 - VRF seed generation
 
-**SessionState.js** - Internal state holder
+**sessionState.js** - Internal state holder
 - Game ID, player IDs
 - DAA scores and countdown state
 - Game progress and results
 
 ### `modules/ui/`
-**HUDPresenter.js** - Bridge between game state and `ui/gameHud/GameHUD.js`
+**hudPresenter.js** - Bridge between game state and `ui/gameHud/gameHud.js`
 - Updates coin counts, progress bar, countdown
 - Shows powerups, integrity shield state
 - Handles game over display
 
-**MenuPresenter.js** - Bridge between game state and `ui/MainMenu.js` / `ui/LobbyUI.js`
+**menuPresenter.js** - Bridge between game state and `ui/mainMenu.js` / `ui/lobbyUI.js`
 - Show/hide main menu and lobby UI
-- Forward menu events to GameFacade
+- Forward menu events to gameFacade
 - Manage screen transitions
 
 ### `modules/renderer/`
-**RenderPresenter.js** - Coordinates between engine and Three.js views
+**renderPresenter.js** - Coordinates between engine and Three.js views
 - Subscribes to SceneManager render callback
 - Listens to GameEngine state and updates visuals
 - Updates PlayerModel (lane, jump, duck)
 - Updates TrackGenerator (scrolling)
 
 ### `modules/input/`
-**PlayerController.js** - Connects InputManager to game actions
+**playerController.js** - Connects InputManager to game actions
 - Maps input events to game actions
 - Applies actions to GameEngine
 - Records moves via kkGameEngine
 - Tracks optimistic updates
 
 ### `modules/lobby/`
-**LobbyController.js** - Thin wrapper around kkGameEngine Lobby APIs
+**lobbyController.js** - Thin wrapper around kkGameEngine Lobby APIs
 - Proxy to kkGameEngine lobby methods
 - Wire lobby events to game-specific events
 - Forward chat and game messages
@@ -83,10 +83,10 @@ The `modules/` folder contains **presenters** that coordinate between game state
 
 | Folder | Responsibility | Example |
 |--------|----------------|---------|
-| `renderer/` | THREE.js geometry, materials, animations | `PlayerModel.js` creates the 3D character mesh |
-| `modules/renderer/` | When/how to update the 3D scene | `RenderPresenter.js` tells PlayerModel to change lanes |
-| `ui/` | DOM elements, CSS, user interactions | `GameHUD.js` creates HUD elements |
-| `modules/ui/` | When/what to show in the HUD | `HUDPresenter.js` tells GameHUD to update coin count |
+| `renderer/` | THREE.js geometry, materials, animations | `playerModel.js` creates the 3D character mesh |
+| `modules/renderer/` | When/how to update the 3D scene | `renderPresenter.js` tells PlayerModel to change lanes |
+| `ui/` | DOM elements, CSS, user interactions | `gameHud.js` creates HUD elements |
+| `modules/ui/` | When/what to show in the HUD | `hudPresenter.js` tells GameHUD to update coin count |
 
 **Benefits:**
 - Views don't need to know about game logic
@@ -98,13 +98,13 @@ The `modules/` folder contains **presenters** that coordinate between game state
 
 | File | Purpose |
 |------|---------|
-| `engine/PlayerPhysicsMixin.js` | Physics calculations (jump height, gravity, lane switching) - Mixin for GameEngine |
-| `modules/input/PlayerController.js` | Input → action mapping (keyboard W → jump action) - Class that wires input to engine |
+| `engine/playerPhysicsMixin.js` | Physics calculations (jump height, gravity, lane switching) - Mixin for GameEngine |
+| `modules/input/playerController.js` | Input → action mapping (keyboard W → jump action) - Class that wires input to engine |
 
 ## Import Pattern
 
 ```javascript
-// From GameFacade or other orchestrators:
+// From gameFacade or other orchestrators:
 import { SessionController, SessionState } from './modules/session/index.js';
 import { HUDPresenter, MenuPresenter } from './modules/ui/index.js';
 import { RenderPresenter } from './modules/renderer/index.js';

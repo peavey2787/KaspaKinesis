@@ -1,12 +1,12 @@
 /**
- * GameOverScreen.js - Game over display with stats and actions
+ * gameOverScreen.js - Game over display with stats and actions
  */
 
-import { COLORS } from "../../../core/Constants.js";
+import { COLORS } from "../../../core/constants.js";
 import { createGameOverButton } from "../utils/buttonFactory.js";
 import { injectAnchorSpinnerAnimation } from "../utils/styleInjector.js";
 import { HUDEvent, HUD_STYLES } from "../constants.js";
-import { Logger } from "../../../core/Logger.js";
+import { Logger } from "../../../core/logger.js";
 
 const log = Logger.create("GameOverScreen");
 

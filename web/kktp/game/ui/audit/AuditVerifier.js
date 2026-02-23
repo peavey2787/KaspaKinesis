@@ -1,14 +1,14 @@
 /**
- * AuditVerifier.js - Cryptographic verification logic for audit trail
+ * auditVerifier.js - Cryptographic verification logic for audit trail
  * 
- * Extracted from AuditView.js for separation of concerns.
+ * Extracted from auditView.js for separation of concerns.
  * Handles:
  * - Verification step definitions
  * - Check execution
  * - Result aggregation
  */
 
-import { COLORS } from '../../core/Constants.js';
+import { COLORS } from '../../core/constants.js';
 
 /**
  * Verification step definitions with detailed checks

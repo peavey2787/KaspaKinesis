@@ -1,12 +1,12 @@
 /**
- * RetrieveSection.js - On-demand retrieval of audit data from Kaspa
+ * retrieveSection.js - On-demand retrieval of audit data from Kaspa
  *
  * Single Responsibility: Provide UI to retrieve game audit data by txId
  */
 
-import { COLORS } from '../../core/Constants.js';
-import { SECTION_STYLES } from './AuditStyles.js';
-import { createButton } from './ButtonHelper.js';
+import { COLORS } from '../../core/constants.js';
+import { SECTION_STYLES } from './auditStyles.js';
+import { createButton } from './buttonHelper.js';
 
 /**
  * Creates the retrieve section

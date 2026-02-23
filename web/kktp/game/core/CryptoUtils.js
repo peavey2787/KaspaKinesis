@@ -1,5 +1,5 @@
 /**
- * CryptoUtils.js - Local crypto helpers for game modules
+ * cryptoUtils.js - Local crypto helpers for game modules
  * SHA-256 from core/cryptoUtils (noble only, no Web Crypto).
  */
 

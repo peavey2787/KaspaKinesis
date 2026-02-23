@@ -5,19 +5,19 @@
  */
 
 // Data collectors
-export { AuditDataCollector } from './AuditDataCollector.js';
+export { AuditDataCollector } from './auditDataCollector.js';
 
 // Verification
-export { AuditVerifier, VERIFICATION_STEPS } from './AuditVerifier.js';
+export { AuditVerifier, VERIFICATION_STEPS } from './auditVerifier.js';
 
 // UI Components
-export { createAuditHeader } from './AuditHeader.js';
-export { createVerificationPanel } from './VerificationPanel.js';
-export { createNistSection } from './NistSection.js';
-export { createRawDataSection } from './RawDataSection.js';
-export { createRetrieveSection } from './RetrieveSection.js';
-export { createCopyableField } from './CopyableField.js';
-export { createButton } from './ButtonHelper.js';
+export { createAuditHeader } from './auditHeader.js';
+export { createVerificationPanel } from './verificationPanel.js';
+export { createNistSection } from './nistSection.js';
+export { createRawDataSection } from './rawDataSection.js';
+export { createRetrieveSection } from './retrieveSection.js';
+export { createCopyableField } from './copyableField.js';
+export { createButton } from './buttonHelper.js';
 
 // Styles
-export * from './AuditStyles.js';
+export * from './auditStyles.js';

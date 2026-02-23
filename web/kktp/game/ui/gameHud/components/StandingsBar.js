@@ -1,8 +1,8 @@
 /**
- * StandingsBar.js - Left-side racing leaderboard
+ * standingsBar.js - Left-side racing leaderboard
  */
 
-import { COLORS } from "../../../core/Constants.js";
+import { COLORS } from "../../../core/constants.js";
 import { HUD_LAYOUT } from "../constants.js";
 
 export class StandingsBar {

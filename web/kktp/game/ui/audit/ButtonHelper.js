@@ -1,10 +1,10 @@
 /**
- * ButtonHelper.js - Button creation helper
+ * buttonHelper.js - Button creation helper
  * 
  * Single Responsibility: Create styled buttons
  */
 
-import { BUTTON_STYLES } from './AuditStyles.js';
+import { BUTTON_STYLES } from './auditStyles.js';
 
 /**
  * Creates a styled button element

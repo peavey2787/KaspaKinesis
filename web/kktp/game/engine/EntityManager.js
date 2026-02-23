@@ -1,7 +1,7 @@
 /**
- * EntityManager.js - Entity spawning and lifecycle management
+ * entityManager.js - Entity spawning and lifecycle management
  * 
- * Extracted from GameEngine.js for separation of concerns.
+ * Extracted from gameEngine.js for separation of concerns.
  * Handles:
  * - Entity array management with object pooling
  * - Obstacle spawning with VRF lane randomization
@@ -14,9 +14,9 @@
  * which is the #1 way to fix memory leaks in endless runners.
  */
 
-import { Logger } from '../core/Logger.js';
+import { Logger } from '../core/logger.js';
 import { GAME, POWERUPS, BARRIER_TYPES, BARRIER_TYPE_KEYS, PLATFORM_TYPES, PLATFORM_TYPE_KEYS } from '../constants/constants.js';
-import { EntityType, Lane } from './GameState.js';
+import { EntityType, Lane } from './gameState.js';
 
 const log = Logger.create('EntityManager');
 

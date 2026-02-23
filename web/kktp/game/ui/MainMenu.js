@@ -1,5 +1,5 @@
 /**
- * MainMenu.js - Main menu UI component
+ * mainMenu.js - Main menu UI component
  * 
  * Features:
  * - Single player / Multiplayer selection
@@ -8,9 +8,9 @@
  * - Kaspa branding
  */
 
-import { EventEmitter } from '../core/EventEmitter.js';
-import { Logger } from '../core/Logger.js';
-import { COLORS, UI } from '../core/Constants.js';
+import { EventEmitter } from '../core/eventEmitter.js';
+import { Logger } from '../core/logger.js';
+import { COLORS, UI } from '../core/constants.js';
 
 const log = Logger.create('MainMenu');
 

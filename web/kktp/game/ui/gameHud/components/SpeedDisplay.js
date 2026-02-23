@@ -1,8 +1,8 @@
 /**
- * SpeedDisplay.js - Speed indicator display
+ * speedDisplay.js - Speed indicator display
  */
 
-import { COLORS } from "../../../core/Constants.js";
+import { COLORS } from "../../../core/constants.js";
 import { HUD_LAYOUT } from "../constants.js";
 
 export class SpeedDisplay {

@@ -1,5 +1,5 @@
 /**
- * AudioManager.js - Web Audio API sound system for DAG Dasher
+ * audioManager.js - Web Audio API sound system for DAG Dasher
  * 
  * Features:
  * - Synthesized sound effects (no external files)
@@ -8,8 +8,8 @@
  * - Volume control and muting
  */
 
-import { EventEmitter } from '../core/EventEmitter.js';
-import { Logger } from '../core/Logger.js';
+import { EventEmitter } from '../core/eventEmitter.js';
+import { Logger } from '../core/logger.js';
 import { AUDIO } from '../constants/constants.js';
 
 const log = Logger.create('AudioManager');

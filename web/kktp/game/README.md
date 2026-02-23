@@ -37,7 +37,7 @@ Unlike centralized games that rely on system time, DAG Dasher uses the Kaspa Blo
 - **Progress Tracking**: See opponent's progress/coins
 
 ### Technical
-- **Entropy / VRF:** When setting up the game engine entropy source, use `strictVrf: true` for production or any environment requiring auditability; the game will throw if the VRF queue is empty instead of using a non-auditable fallback. Use `strictVrf: false` (default) for demos and development.
+- **Entropy / VRF:** Always uses VRF-backed randomness; throws if the queue is empty (no fallback). Production-auditable only.
 - **Three.js Renderer**: Procedural geometry with cyberpunk aesthetics
 - **Web Audio API**: Synthesized sounds and dynamic music
 - **Touch + Keyboard**: 50px swipe threshold, full keyboard support
@@ -65,27 +65,27 @@ npx serve .
 ```
 game/
 ├── index.html              # Entry point
-├── GameFacade.js           # Main orchestrator
+├── gameFacade.js           # Main orchestrator
 ├── core/
-│   ├── Logger.js           # Configurable logging
-│   ├── Constants.js        # Game configuration
-│   ├── EventEmitter.js     # Pub/sub pattern
-│   ├── StateManager.js     # UI state with optimistic updates
-│   └── CryptoUtils.js      # Hash utilities
+│   ├── logger.js           # Configurable logging
+│   ├── constants.js        # Game configuration
+│   ├── eventEmitter.js     # Pub/sub pattern
+│   ├── stateManager.js     # UI state with optimistic updates
+│   └── cryptoUtils.js      # Hash utilities
 ├── engine/
-│   ├── GameEngine.js       # Core game logic
-│   └── EntropySource.js    # VRF entropy (uses kkGameEngine.prove())
+│   ├── gameEngine.js       # Core game logic
+│   └── entropySource.js    # VRF entropy (uses kkGameEngine.prove())
 ├── input/
-│   └── InputManager.js     # Touch + keyboard input
+│   └── inputManager.js     # Touch + keyboard input
 ├── audio/
-│   └── AudioManager.js     # Web Audio synthesizer
+│   └── audioManager.js     # Web Audio synthesizer
 ├── integrity/
-│   └── IntegrityMonitor.js # Anti-cheat shield
+│   └── integrityMonitor.js # Anti-cheat shield
 ├── renderer/
-│   ├── SceneManager.js     # Three.js scene setup
-│   ├── PlayerModel.js      # Procedural player
-│   ├── TrackGenerator.js   # Infinite track
-│   └── ObstacleFactory.js  # Entity generation
+│   ├── sceneManager.js     # Three.js scene setup
+│   ├── playerModel.js      # Procedural player
+│   ├── trackGenerator.js   # Infinite track
+│   └── obstacleFactory.js  # Entity generation
 ├── modules/                # Presenter layer
 │   ├── session/            # SessionController (VRF, blocks, anchors)
 │   ├── lobby/              # LobbyController (multiplayer)
@@ -93,11 +93,11 @@ game/
 │   ├── ui/                 # HUDPresenter, MenuPresenter
 │   └── renderer/           # RenderPresenter
 └── ui/
-    ├── MainMenu.js         # Main menu
-    ├── LobbyUI.js          # Multiplayer lobby
-    ├── GameHUD.js          # In-game HUD
-    ├── AuditView.js        # Blockchain audit display
-    └── WalletModal.js      # Wallet send functionality
+    ├── mainMenu.js         # Main menu
+    ├── lobbyUI.js          # Multiplayer lobby
+    ├── gameHud/            # In-game HUD (gameHud.js + components)
+    ├── auditView.js        # Blockchain audit display
+    └── walletModal.js      # Wallet send functionality
 ```
 
 ## Controls
@@ -151,7 +151,7 @@ await kkGameEngine.joinLobby(lobbyId);
 
 ## Configuration
 
-Edit [Constants.js](core/Constants.js) to customize:
+Edit [constants.js](core/constants.js) to customize:
 
 ```javascript
 // Game timing

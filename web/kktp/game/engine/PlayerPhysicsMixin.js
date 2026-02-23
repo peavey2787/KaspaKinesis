@@ -1,19 +1,19 @@
 /**
- * PlayerPhysicsMixin.js - Player movement and physics for DAG Dasher
+ * playerPhysicsMixin.js - Player movement and physics for DAG Dasher
  * 
- * Extracted from GameEngine.js for separation of concerns.
+ * Extracted from gameEngine.js for separation of concerns.
  * Handles:
  * - Lane movement (left/right)
  * - Jump physics with gravity
  * - Duck mechanics for low obstacles
  * 
  * NOTE: This is a MIXIN file (physics logic extracted from GameEngine).
- *       For input mapping, see modules/input/PlayerController.js
+ *       For input mapping, see modules/input/playerController.js
  */
 
-import { Logger } from '../core/Logger.js';
+import { Logger } from '../core/logger.js';
 import { GAME, ACTION } from '../constants/constants.js';
-import { Lane, GameState, GameEvent } from './GameState.js';
+import { Lane, GameState, GameEvent } from './gameState.js';
 
 const log = Logger.create('PlayerPhysicsMixin');
 
@@ -154,7 +154,7 @@ export const PlayerControllerMixin = {
     return { success: true };
   },
   
-  // NOTE: _updateJump is defined in PhysicsSystem.js (handles platforms, gravity, landing)
+  // NOTE: _updateJump is defined in physicsSystem.js (handles platforms, gravity, landing)
   // Do NOT define it here or it will overwrite the platform-aware version!
 };
 

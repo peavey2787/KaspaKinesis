@@ -1,7 +1,7 @@
 /**
- * PhysicsSystem.js - Collision detection and jump physics
+ * physicsSystem.js - Collision detection and jump physics
  * 
- * Extracted from GameEngine.js for separation of concerns.
+ * Extracted from gameEngine.js for separation of concerns.
  * Handles:
  * - Jump physics with gravity
  * - Platform landing and mounting
@@ -13,9 +13,9 @@
  * Optimized for minimal GC pressure and fast iteration.
  */
 
-import { Logger } from '../core/Logger.js';
-import { GAME, POWERUPS } from '../core/Constants.js';
-import { EntityType, GameEvent } from './GameState.js';
+import { Logger } from '../core/logger.js';
+import { GAME, POWERUPS } from '../core/constants.js';
+import { EntityType, GameEvent } from './gameState.js';
 
 const log = Logger.create('PhysicsSystem');
 

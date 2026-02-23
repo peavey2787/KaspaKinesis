@@ -1,5 +1,5 @@
 /**
- * EventEmitter.js - Lightweight event emitter for game modules
+ * eventEmitter.js - Lightweight event emitter for game modules
  */
 
 export class EventEmitter {

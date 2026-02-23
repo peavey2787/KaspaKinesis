@@ -1,5 +1,5 @@
 /**
- * Constants.js - Game constants re-export
+ * constants.js - Game constants re-export
  *
  * This module exposes game constants without relying on legacy core paths.
  */

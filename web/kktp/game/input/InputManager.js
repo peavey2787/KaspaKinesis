@@ -1,5 +1,5 @@
 /**
- * InputManager.js - Unified input handling for DAG Dasher
+ * inputManager.js - Unified input handling for DAG Dasher
  * 
  * Supports:
  * - Touch gestures (swipe with 50px threshold)
@@ -8,8 +8,8 @@
  * - Unified event emitter pattern
  */
 
-import { EventEmitter } from '../core/EventEmitter.js';
-import { Logger } from '../core/Logger.js';
+import { EventEmitter } from '../core/eventEmitter.js';
+import { Logger } from '../core/logger.js';
 import { INPUT, ACTION } from '../constants/constants.js';
 
 const log = Logger.create('InputManager');

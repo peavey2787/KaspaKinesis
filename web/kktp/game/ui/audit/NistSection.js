@@ -1,14 +1,14 @@
 /**
- * NistSection.js - NIST QRNG verification section component
+ * nistSection.js - NIST QRNG verification section component
  * 
  * Single Responsibility: Display NIST pulse data with copy buttons
  */
 
-import { COLORS } from '../../core/Constants.js';
-import { bytesToHex } from '../../core/CryptoUtils.js';
-import { SECTION_STYLES, NIST_STYLES } from './AuditStyles.js';
-import { createCopyableField } from './CopyableField.js';
-import { createButton } from './ButtonHelper.js';
+import { COLORS } from '../../core/constants.js';
+import { bytesToHex } from '../../core/cryptoUtils.js';
+import { SECTION_STYLES, NIST_STYLES } from './auditStyles.js';
+import { createCopyableField } from './copyableField.js';
+import { createButton } from './buttonHelper.js';
 
 /**
  * Creates the NIST QRNG verification section

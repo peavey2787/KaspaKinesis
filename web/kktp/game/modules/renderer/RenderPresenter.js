@@ -1,5 +1,5 @@
 /**
- * RenderPresenter.js - Encapsulates all Three.js/WebGL rendering logic
+ * renderPresenter.js - Encapsulates all Three.js/WebGL rendering logic
  * 
  * Responsibilities:
  * - Subscribe to SceneManager render callback
@@ -12,9 +12,9 @@
  * The Facade no longer knows about lanes, jumpY, or track speed.
  */
 
-import { EventEmitter } from '../../core/EventEmitter.js';
-import { Logger } from '../../core/Logger.js';
-import { GameState } from '../../engine/GameEngine.js';
+import { EventEmitter } from '../../core/eventEmitter.js';
+import { Logger } from '../../core/logger.js';
+import { GameState } from '../../engine/gameEngine.js';
 
 const log = Logger.create('RenderPresenter');
 

@@ -1,7 +1,7 @@
 /**
- * StateManager.js - Global UI state management for DAG Dasher
+ * stateManager.js - Global UI state management for DAG Dasher
  */
-import { EventEmitter } from './EventEmitter.js';
+import { EventEmitter } from './eventEmitter.js';
 
 /**
  * UI states for global state tracking

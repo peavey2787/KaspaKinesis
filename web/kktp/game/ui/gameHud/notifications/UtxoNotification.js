@@ -1,10 +1,10 @@
 /**
- * UtxoNotification.js - UTXO refresh notification
+ * utxoNotification.js - UTXO refresh notification
  */
 
-import { COLORS } from "../../../core/Constants.js";
+import { COLORS } from "../../../core/constants.js";
 import { injectUtxoSpinAnimation } from "../utils/styleInjector.js";
-import { Logger } from "../../../core/Logger.js";
+import { Logger } from "../../../core/logger.js";
 import { HUD_LAYOUT, HUD_STYLES } from "../constants.js";
 
 const log = Logger.create("UtxoNotification");

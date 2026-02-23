@@ -1,8 +1,8 @@
 /**
- * TestModeWarning.js - Test mode warning indicator
+ * testModeWarning.js - Test mode warning indicator
  */
 
-import { Logger } from "../../../core/Logger.js";
+import { Logger } from "../../../core/logger.js";
 import { HUD_LAYOUT, HUD_STYLES } from "../constants.js";
 
 const log = Logger.create("TestModeWarning");

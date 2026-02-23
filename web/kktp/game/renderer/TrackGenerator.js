@@ -1,5 +1,5 @@
 /**
- * TrackGenerator.js - Infinite procedural track generation
+ * trackGenerator.js - Infinite procedural track generation
  * 
  * Features:
  * - Endless scrolling track segments
@@ -8,8 +8,8 @@
  * - Dynamic segment recycling
  */
 
-import { Logger } from '../core/Logger.js';
-import { COLORS, GAME, RENDERER } from '../core/Constants.js';
+import { Logger } from '../core/logger.js';
+import { COLORS, GAME, RENDERER } from '../core/constants.js';
 
 const log = Logger.create('TrackGenerator');
 

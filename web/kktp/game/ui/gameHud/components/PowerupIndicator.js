@@ -1,8 +1,8 @@
 /**
- * PowerupIndicator.js - Active powerup display with tips
+ * powerupIndicator.js - Active powerup display with tips
  */
 
-import { COLORS, POWERUPS } from "../../../core/Constants.js";
+import { COLORS, POWERUPS } from "../../../core/constants.js";
 import { HUD_LAYOUT, HUD_STYLES } from "../constants.js";
 
 export class PowerupIndicator {

@@ -1,5 +1,5 @@
 /**
- * LobbyUI.js - Multiplayer lobby interface
+ * lobbyUI.js - Multiplayer lobby interface
  * 
  * Features:
  * - Create lobby with name input
@@ -9,11 +9,11 @@
  * - Chat system
  */
 
-import { EventEmitter } from '../core/EventEmitter.js';
-import { Logger } from '../core/Logger.js';
-import { COLORS } from '../core/Constants.js';
+import { EventEmitter } from '../core/eventEmitter.js';
+import { Logger } from '../core/logger.js';
+import { COLORS } from '../core/constants.js';
 import { copyTextToClipboard } from './copyToClipboard.js';
-import { PreparingOverlay } from './gameHud/components/PreparingOverlay.js';
+import { PreparingOverlay } from './gameHud/components/preparingOverlay.js';
 
 const log = Logger.create('LobbyUI');
 

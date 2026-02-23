@@ -1,15 +1,15 @@
 /**
- * PowerupSystem.js - Powerup management for DAG Dasher
+ * powerupSystem.js - Powerup management for DAG Dasher
  * 
- * Extracted from GameEngine.js for separation of concerns.
+ * Extracted from gameEngine.js for separation of concerns.
  * Handles:
  * - Active powerup tracking
  * - Powerup expiration
  * - Speed restoration
  */
 
-import { Logger } from '../core/Logger.js';
-import { GameEvent } from './GameState.js';
+import { Logger } from '../core/logger.js';
+import { GameEvent } from './gameState.js';
 
 const log = Logger.create('PowerupSystem');
 

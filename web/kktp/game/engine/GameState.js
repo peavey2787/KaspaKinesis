@@ -1,7 +1,7 @@
 /**
- * GameState.js - Game constants, enums, and state types
+ * gameState.js - Game constants, enums, and state types
  * 
- * Extracted from GameEngine.js for separation of concerns.
+ * Extracted from gameEngine.js for separation of concerns.
  * Provides:
  * - Game state enum (IDLE, COUNTDOWN, RUNNING, PAUSED, ENDED)
  * - Game event types

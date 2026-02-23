@@ -1,5 +1,5 @@
 /**
- * SessionController.js - Orchestrates game session lifecycle
+ * sessionController.js - Orchestrates game session lifecycle
  *
  * Responsibilities:
  * - Single player / multiplayer session initialization
@@ -13,18 +13,18 @@
  * - UTXO refresh notifications
  */
 
-import { EventEmitter } from "../../core/EventEmitter.js";
-import { Logger } from "../../core/Logger.js";
-import { GAME, BLOCKCHAIN } from "../../core/Constants.js";
-import { bytesToHex, hexToBytes } from "../../core/CryptoUtils.js";
+import { EventEmitter } from "../../core/eventEmitter.js";
+import { Logger } from "../../core/logger.js";
+import { GAME, BLOCKCHAIN } from "../../core/constants.js";
+import { bytesToHex, hexToBytes } from "../../core/cryptoUtils.js";
 import {
   SessionState,
   SessionStateEvent,
   SessionPhase,
-} from "./SessionState.js";
-import { GameState, GameEvent } from "../../engine/GameEngine.js";
-import { IntegrityEvent } from "../../integrity/IntegrityMonitor.js";
-import { OpponentTelemetry } from "./OpponentTelemetry.js";
+} from "./sessionState.js";
+import { GameState, GameEvent } from "../../engine/gameEngine.js";
+import { IntegrityEvent } from "../../integrity/integrityMonitor.js";
+import { OpponentTelemetry } from "./opponentTelemetry.js";
 const AnchorEvent = Object.freeze({
   MOVE_PROCESSED: "moveProcessed",
   ANCHOR_SENT: "anchorSent",

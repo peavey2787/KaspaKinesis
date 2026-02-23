@@ -1,5 +1,5 @@
 /**
- * LobbyController.js - Thin wrapper around kkGameEngine Lobby API
+ * lobbyController.js - Thin wrapper around kkGameEngine Lobby API
  * 
  * Responsibilities:
  * - Proxy to kkGameEngine lobby methods
@@ -7,9 +7,9 @@
  * - Forward chat and game messages
  */
 
-import { EventEmitter } from '../../core/EventEmitter.js';
-import { Logger } from '../../core/Logger.js';
-import { MSG_TYPE } from '../../core/Constants.js';
+import { EventEmitter } from '../../core/eventEmitter.js';
+import { Logger } from '../../core/logger.js';
+import { MSG_TYPE } from '../../core/constants.js';
 import { GameEvent } from '../../../kkGameEngine.js';
 
 const log = Logger.create('LobbyController');

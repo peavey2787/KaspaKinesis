@@ -1,5 +1,5 @@
 /**
- * MenuPresenter.js - Bridge between game state and MainMenu/LobbyUI
+ * menuPresenter.js - Bridge between game state and MainMenu/LobbyUI
  *
  * Responsibilities:
  * - Show/hide main menu
@@ -8,12 +8,12 @@
  * - Manage globalState for MENU/LOBBY screens
  */
 
-import { EventEmitter } from "../../core/EventEmitter.js";
-import { Logger } from "../../core/Logger.js";
-import { globalState, UIState } from "../../core/StateManager.js";
-import { MainMenu, MenuEvent } from "../../ui/MainMenu.js";
-import { SettingsMenu, SettingsMenuEvent } from "../../ui/SettingsMenu.js";
-import { LobbyUI, LobbyUIEvent } from "../../ui/LobbyUI.js";
+import { EventEmitter } from "../../core/eventEmitter.js";
+import { Logger } from "../../core/logger.js";
+import { globalState, UIState } from "../../core/stateManager.js";
+import { MainMenu, MenuEvent } from "../../ui/mainMenu.js";
+import { SettingsMenu, SettingsMenuEvent } from "../../ui/settingsMenu.js";
+import { LobbyUI, LobbyUIEvent } from "../../ui/lobbyUI.js";
 
 const log = Logger.create("MenuPresenter");
 

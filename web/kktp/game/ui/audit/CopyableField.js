@@ -1,11 +1,11 @@
 /**
- * CopyableField.js - Reusable copyable field component
+ * copyableField.js - Reusable copyable field component
  * 
  * Single Responsibility: Render a labeled field with copy-to-clipboard functionality
  */
 
-import { COLORS } from '../../core/Constants.js';
-import { COPYABLE_STYLES } from './AuditStyles.js';
+import { COLORS } from '../../core/constants.js';
+import { COPYABLE_STYLES } from './auditStyles.js';
 
 /**
  * Creates a copyable field element with label, value, and copy button

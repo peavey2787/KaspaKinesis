@@ -1,10 +1,10 @@
 /**
- * AuditStyles.js - CSS styling constants for audit UI components
+ * auditStyles.js - CSS styling constants for audit UI components
  * 
  * Single Responsibility: Centralized style definitions
  */
 
-import { COLORS } from '../../core/Constants.js';
+import { COLORS } from '../../core/constants.js';
 
 /**
  * Base container styles

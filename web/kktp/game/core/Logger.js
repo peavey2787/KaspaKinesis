@@ -1,5 +1,5 @@
 /**
- * Logger.js - Lightweight logger for game modules
+ * logger.js - Lightweight logger for game modules
  */
 
 export const LogLevel = {

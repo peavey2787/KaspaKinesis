@@ -1,5 +1,5 @@
 /**
- * HUDPresenter.js - Bridge between game state and GameHUD
+ * hudPresenter.js - Bridge between game state and GameHUD
  * 
  * Responsibilities:
  * - Update HUD with coin counts
@@ -13,12 +13,12 @@
  * This keeps DOM manipulation separate from WebGL rendering.
  */
 
-import { EventEmitter } from '../../core/EventEmitter.js';
-import { Logger } from '../../core/Logger.js';
-import { GAME } from '../../core/Constants.js';
-import { globalState, UIState } from '../../core/StateManager.js';
-import { GameHUD, HUDEvent } from '../../ui/GameHUD.js';
-import { AuditView, AuditEvent } from '../../ui/AuditView.js';
+import { EventEmitter } from '../../core/eventEmitter.js';
+import { Logger } from '../../core/logger.js';
+import { GAME } from '../../core/constants.js';
+import { globalState, UIState } from '../../core/stateManager.js';
+import { GameHUD, HUDEvent } from '../../ui/gameHud/index.js';
+import { AuditView, AuditEvent } from '../../ui/auditView.js';
 
 const log = Logger.create('HUDPresenter');
 

@@ -1,5 +1,5 @@
 /**
- * WalletPasswordModal.js - Password input modal for wallet operations
+ * walletPasswordModal.js - Password input modal for wallet operations
  * 
  * Features:
  * - Password entry for wallet creation (with confirmation)
@@ -9,9 +9,9 @@
  * - Optional mnemonic display after verification
  */
 
-import { EventEmitter } from '../core/EventEmitter.js';
-import { Logger } from '../core/Logger.js';
-import { COLORS, UI } from '../core/Constants.js';
+import { EventEmitter } from '../core/eventEmitter.js';
+import { Logger } from '../core/logger.js';
+import { COLORS, UI } from '../core/constants.js';
 
 const log = Logger.create('WalletPasswordModal');
 

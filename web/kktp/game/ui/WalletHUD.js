@@ -1,5 +1,5 @@
 /**
- * WalletHUD.js - Persistent wallet balance display
+ * walletHud.js - Persistent wallet balance display
  *
  * STRUCTURAL CHANGES:
  * - The HUD pill + test mode warning are wrapped in a flex-column
@@ -17,9 +17,9 @@
  * - Test mode warning when balance is 0
  */
 
-import { EventEmitter } from "../core/EventEmitter.js";
-import { Logger } from "../core/Logger.js";
-import { COLORS, UI } from "../core/Constants.js";
+import { EventEmitter } from "../core/eventEmitter.js";
+import { Logger } from "../core/logger.js";
+import { COLORS, UI } from "../core/constants.js";
 
 const log = Logger.create("WalletHUD");
 

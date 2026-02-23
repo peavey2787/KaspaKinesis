@@ -1,35 +1,35 @@
 /**
- * GameHUD.js - Main HUD orchestrator (refactored)
+ * gameHud.js - Main HUD orchestrator (refactored)
  *
  * This is now a thin coordination layer that delegates to specialized components.
  */
 
-import { EventEmitter } from "../../core/EventEmitter.js";
-import { Logger } from "../../core/Logger.js";
+import { EventEmitter } from "../../core/eventEmitter.js";
+import { Logger } from "../../core/logger.js";
 import { HUDEvent, HUD_STYLES } from "./constants.js";
 
 // Components
-import { TopBar } from "./components/TopBar.js";
-import { ProgressBar } from "./components/ProgressBar.js";
-import { PowerupIndicator } from "./components/PowerupIndicator.js";
-import { SpeedDisplay } from "./components/SpeedDisplay.js";
-import { TouchHint } from "./components/TouchHint.js";
-import { CountdownOverlay } from "./components/CountdownOverlay.js";
-import { PreparingOverlay } from "./components/PreparingOverlay.js";
-import { PauseMenu } from "./components/PauseMenu.js";
-import { GameOverScreen } from "./components/GameOverScreen.js";
-import { StandingsBar } from "./components/StandingsBar.js";
+import { TopBar } from "./components/topBar.js";
+import { ProgressBar } from "./components/progressBar.js";
+import { PowerupIndicator } from "./components/powerupIndicator.js";
+import { SpeedDisplay } from "./components/speedDisplay.js";
+import { TouchHint } from "./components/touchHint.js";
+import { CountdownOverlay } from "./components/countdownOverlay.js";
+import { PreparingOverlay } from "./components/preparingOverlay.js";
+import { PauseMenu } from "./components/pauseMenu.js";
+import { GameOverScreen } from "./components/gameOverScreen.js";
+import { StandingsBar } from "./components/standingsBar.js";
 
 // Effects
-import { CollectionEffect } from "./effects/CollectionEffect.js";
+import { CollectionEffect } from "./effects/collectionEffect.js";
 
 // Notifications
-import { ToastManager } from "./notifications/ToastManager.js";
-import { UtxoNotification } from "./notifications/UtxoNotification.js";
-import { TestModeWarning } from "./notifications/TestModeWarning.js";
+import { ToastManager } from "./notifications/toastManager.js";
+import { UtxoNotification } from "./notifications/utxoNotification.js";
+import { TestModeWarning } from "./notifications/testModeWarning.js";
 
 // Modals
-import { AnchorRetryModal } from "./modals/AnchorRetryModal.js";
+import { AnchorRetryModal } from "./modals/anchorRetryModal.js";
 
 // Utils
 import { injectHudStyles } from "./utils/styleInjector.js";

@@ -1,14 +1,14 @@
 /**
- * VerificationPanel.js - Cryptographic verification panel component
+ * verificationPanel.js - Cryptographic verification panel component
  * 
  * Single Responsibility: Display and run verification steps UI
  * Uses AuditVerifier for verification logic (no duplicate VERIFICATION_STEPS)
  */
 
-import { COLORS } from '../../core/Constants.js';
-import { PANEL_STYLES, STATUS_COLORS, LOG_COLORS, BUTTON_STYLES } from './AuditStyles.js';
-import { VERIFICATION_STEPS, AuditVerifier } from './AuditVerifier.js';
-import { createButton } from './ButtonHelper.js';
+import { COLORS } from '../../core/constants.js';
+import { PANEL_STYLES, STATUS_COLORS, LOG_COLORS, BUTTON_STYLES } from './auditStyles.js';
+import { VERIFICATION_STEPS, AuditVerifier } from './auditVerifier.js';
+import { createButton } from './buttonHelper.js';
 
 /**
  * Creates the verification panel element

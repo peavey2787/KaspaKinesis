@@ -1,11 +1,11 @@
 /**
- * RawDataSection.js - Collapsible raw cryptographic data section
+ * rawDataSection.js - Collapsible raw cryptographic data section
  * 
  * Single Responsibility: Display raw audit data (Game Info, Merkle, VRF, Moves, Anchor Chain)
  */
 
-import { COLORS } from '../../core/Constants.js';
-import { SECTION_STYLES, RAW_DATA_STYLES } from './AuditStyles.js';
+import { COLORS } from '../../core/constants.js';
+import { SECTION_STYLES, RAW_DATA_STYLES } from './auditStyles.js';
 
 function stringifySafe(value) {
   return JSON.stringify(

@@ -1,8 +1,8 @@
 /**
- * PreparingOverlay.js - "Preparing Game" spinner overlay
+ * preparingOverlay.js - "Preparing Game" spinner overlay
  */
 
-import { COLORS } from "../../../core/Constants.js";
+import { COLORS } from "../../../core/constants.js";
 import { injectSpinAnimation } from "../utils/styleInjector.js";
 import { HUD_STYLES } from "../constants.js";
 

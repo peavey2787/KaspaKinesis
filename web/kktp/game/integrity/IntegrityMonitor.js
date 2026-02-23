@@ -1,5 +1,5 @@
 /**
- * IntegrityMonitor.js - Anti-cheat integrity shield system
+ * integrityMonitor.js - Anti-cheat integrity shield system
  * 
  * State machine:
  * - GREEN (OK): Normal play, opponent responding
@@ -10,8 +10,8 @@
  * Visual: Shield icon that changes color based on state
  */
 
-import { EventEmitter } from '../core/EventEmitter.js';
-import { Logger } from '../core/Logger.js';
+import { EventEmitter } from '../core/eventEmitter.js';
+import { Logger } from '../core/logger.js';
 import { INTEGRITY, COLORS } from '../constants/constants.js';
 
 const log = Logger.create('IntegrityMonitor');

@@ -1,8 +1,8 @@
 /**
- * CountdownOverlay.js - Pre-game countdown display
+ * countdownOverlay.js - Pre-game countdown display
  */
 
-import { COLORS } from "../../../core/Constants.js";
+import { COLORS } from "../../../core/constants.js";
 import { HUD_STYLES } from "../constants.js";
 
 export class CountdownOverlay {

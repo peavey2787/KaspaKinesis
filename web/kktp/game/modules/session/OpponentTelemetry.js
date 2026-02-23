@@ -1,11 +1,11 @@
 /**
- * OpponentTelemetry.js - Derive opponent state from anchored moves
+ * opponentTelemetry.js - Derive opponent state from anchored moves
  *
  * Single responsibility: translate opponent move events into a
  * consistent opponent state (coins, progress, end).
  */
 
-import { GAME } from "../../core/Constants.js";
+import { GAME } from "../../core/constants.js";
 
 /**
  * Action code to string mapping (v5 protocol codes).

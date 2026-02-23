@@ -1,5 +1,5 @@
 /**
- * AuditView.js - Blockchain audit interface for anti-cheat verification
+ * auditView.js - Blockchain audit interface for anti-cheat verification
  *
  * Single Responsibility: Orchestrate audit UI components and coordinate
  * data collection through kkGameEngine (the single source of truth).
@@ -8,9 +8,9 @@
  * kaspaPortal or OnChainAuditCollector usage.
  */
 
-import { EventEmitter } from '../core/EventEmitter.js';
-import { Logger } from '../core/Logger.js';
-import { COLORS } from '../core/Constants.js';
+import { EventEmitter } from '../core/eventEmitter.js';
+import { Logger } from '../core/logger.js';
+import { COLORS } from '../core/constants.js';
 
 // Import modular components from audit folder
 import {

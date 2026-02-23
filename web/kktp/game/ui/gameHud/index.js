@@ -2,31 +2,31 @@
  * gameHud/index.js - Public exports for GameHUD module
  */
 
-export { GameHUD, HUDEvent } from "./GameHUD.js";
-export { default } from "./GameHUD.js";
+export { GameHUD, HUDEvent } from "./gameHud.js";
+export { default } from "./gameHud.js";
 
 // Re-export components for advanced usage
-export { TopBar } from "./components/TopBar.js";
-export { ProgressBar } from "./components/ProgressBar.js";
-export { StandingsBar } from "./components/StandingsBar.js";
-export { PowerupIndicator } from "./components/PowerupIndicator.js";
-export { SpeedDisplay } from "./components/SpeedDisplay.js";
-export { TouchHint } from "./components/TouchHint.js";
-export { CountdownOverlay } from "./components/CountdownOverlay.js";
-export { PreparingOverlay } from "./components/PreparingOverlay.js";
-export { PauseMenu } from "./components/PauseMenu.js";
-export { GameOverScreen } from "./components/GameOverScreen.js";
+export { TopBar } from "./components/topBar.js";
+export { ProgressBar } from "./components/progressBar.js";
+export { StandingsBar } from "./components/standingsBar.js";
+export { PowerupIndicator } from "./components/powerupIndicator.js";
+export { SpeedDisplay } from "./components/speedDisplay.js";
+export { TouchHint } from "./components/touchHint.js";
+export { CountdownOverlay } from "./components/countdownOverlay.js";
+export { PreparingOverlay } from "./components/preparingOverlay.js";
+export { PauseMenu } from "./components/pauseMenu.js";
+export { GameOverScreen } from "./components/gameOverScreen.js";
 
 // Re-export effects
-export { CollectionEffect } from "./effects/CollectionEffect.js";
+export { CollectionEffect } from "./effects/collectionEffect.js";
 
 // Re-export notifications
-export { ToastManager } from "./notifications/ToastManager.js";
-export { UtxoNotification } from "./notifications/UtxoNotification.js";
-export { TestModeWarning } from "./notifications/TestModeWarning.js";
+export { ToastManager } from "./notifications/toastManager.js";
+export { UtxoNotification } from "./notifications/utxoNotification.js";
+export { TestModeWarning } from "./notifications/testModeWarning.js";
 
 // Re-export modals
-export { AnchorRetryModal } from "./modals/AnchorRetryModal.js";
+export { AnchorRetryModal } from "./modals/anchorRetryModal.js";
 
 // Re-export constants
 export { HUD_STYLES, HUD_LAYOUT } from "./constants.js";

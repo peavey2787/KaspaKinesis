@@ -2,5 +2,5 @@
  * UI module - exports
  */
 
-export { HUDPresenter, HUDPresenterEvent } from './HUDPresenter.js';
-export { MenuPresenter, MenuPresenterEvent } from './MenuPresenter.js';
+export { HUDPresenter, HUDPresenterEvent } from './hudPresenter.js';
+export { MenuPresenter, MenuPresenterEvent } from './menuPresenter.js';

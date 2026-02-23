@@ -1,8 +1,8 @@
 /**
- * CollectionEffect.js - Floating collection effects (coins, powerups, powerdowns)
+ * collectionEffect.js - Floating collection effects (coins, powerups, powerdowns)
  */
 
-import { COLORS } from "../../../core/Constants.js";
+import { COLORS } from "../../../core/constants.js";
 
 export class CollectionEffect {
   /**

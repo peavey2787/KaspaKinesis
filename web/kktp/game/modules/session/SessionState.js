@@ -1,5 +1,5 @@
 /**
- * SessionState.js - Internal state holder for current game session
+ * sessionState.js - Internal state holder for current game session
  * 
  * Owns all session-specific data:
  * - Game ID, player IDs
@@ -7,8 +7,8 @@
  * - Game progress and results
  */
 
-import { EventEmitter } from '../../core/EventEmitter.js';
-import { GAME } from '../../core/Constants.js';
+import { EventEmitter } from '../../core/eventEmitter.js';
+import { GAME } from '../../core/constants.js';
 
 /**
  * Session state events

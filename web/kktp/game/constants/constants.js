@@ -1,5 +1,5 @@
 /**
- * Constants.js - Game configuration and constants for DAG Dasher
+ * constants.js - Game configuration and constants for DAG Dasher
  * 
  * Central configuration for all game parameters, colors, timings,
  * blockchain prefixes, and tuning values.

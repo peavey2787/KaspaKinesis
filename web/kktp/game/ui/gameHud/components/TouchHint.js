@@ -1,8 +1,8 @@
 /**
- * TouchHint.js - Touch controls hint overlay
+ * touchHint.js - Touch controls hint overlay
  */
 
-import { COLORS } from "../../../core/Constants.js";
+import { COLORS } from "../../../core/constants.js";
 import { HUD_LAYOUT } from "../constants.js";
 
 export class TouchHint {

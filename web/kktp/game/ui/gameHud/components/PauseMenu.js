@@ -1,8 +1,8 @@
 /**
- * PauseMenu.js - Pause menu overlay
+ * pauseMenu.js - Pause menu overlay
  */
 
-import { COLORS } from "../../../core/Constants.js";
+import { COLORS } from "../../../core/constants.js";
 import { createMenuButton } from "../utils/buttonFactory.js";
 import { HUDEvent, HUD_STYLES } from "../constants.js";
 

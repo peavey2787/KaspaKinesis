@@ -1,5 +1,5 @@
 /**
- * PlayerController.js - Connects InputManager to game actions
+ * playerController.js - Connects InputManager to game actions
  * 
  * Responsibilities:
  * - Map input events to game actions
@@ -10,12 +10,12 @@
  * - Track optimistic updates
  */
 
-import { EventEmitter } from '../../core/EventEmitter.js';
-import { Logger } from '../../core/Logger.js';
+import { EventEmitter } from '../../core/eventEmitter.js';
+import { Logger } from '../../core/logger.js';
 import { ACTION } from '../../constants/constants.js';
-import { globalState } from '../../core/StateManager.js';
-import { InputEvent } from '../../input/InputManager.js';
-import { GameState } from '../../engine/GameEngine.js';
+import { globalState } from '../../core/stateManager.js';
+import { InputEvent } from '../../input/inputManager.js';
+import { GameState } from '../../engine/gameEngine.js';
 
 const log = Logger.create('PlayerController');
 

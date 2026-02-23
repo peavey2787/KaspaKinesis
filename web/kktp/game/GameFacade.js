@@ -1,5 +1,5 @@
 /**
- * GameFacade.js - Thin wrapper orchestrating
+ * gameFacade.js - Thin wrapper orchestrating
  *
  * This is the primary PUBLIC API for the game. It delegates to specialized modules:
  * - SessionController: Game lifecycle, DAA countdown, VRF, audio/HUD feedback
@@ -17,44 +17,44 @@
  * - Direct blockchain operations (handled by kkGameEngine)
  */
 
-import { EventEmitter } from "./core/EventEmitter.js";
-import { Logger } from "./core/Logger.js";
-import { STRINGS } from "./core/Constants.js";
-import { globalState } from "./core/StateManager.js";
+import { EventEmitter } from "./core/eventEmitter.js";
+import { Logger } from "./core/logger.js";
+import { STRINGS } from "./core/constants.js";
+import { globalState } from "./core/stateManager.js";
 
 // Engine
-import { GameEngine, GameState } from "./engine/GameEngine.js";
-import { InputManager, InputEvent } from "./input/InputManager.js";
-import { getAudioManager } from "./audio/AudioManager.js";
-import { IntegrityMonitor } from "./integrity/IntegrityMonitor.js";
+import { GameEngine, GameState } from "./engine/gameEngine.js";
+import { InputManager, InputEvent } from "./input/inputManager.js";
+import { getAudioManager } from "./audio/audioManager.js";
+import { IntegrityMonitor } from "./integrity/integrityMonitor.js";
 
 // Renderer (assets)
-import { SceneManager } from "./renderer/SceneManager.js";
-import { PlayerModel } from "./renderer/PlayerModel.js";
-import { TrackGenerator } from "./renderer/TrackGenerator.js";
-import { ObstacleFactory } from "./renderer/ObstacleFactory.js";
+import { SceneManager } from "./renderer/sceneManager.js";
+import { PlayerModel } from "./renderer/playerModel.js";
+import { TrackGenerator } from "./renderer/trackGenerator.js";
+import { ObstacleFactory } from "./renderer/obstacleFactory.js";
 
 // Modules
 import {
   SessionController,
   SessionEvent,
-} from "./modules/session/SessionController.js";
+} from "./modules/session/sessionController.js";
 import {
   LobbyController,
   LobbyEvent,
-} from "./modules/lobby/LobbyController.js";
-import { HUDPresenter, HUDPresenterEvent } from "./modules/ui/HUDPresenter.js";
+} from "./modules/lobby/lobbyController.js";
+import { HUDPresenter, HUDPresenterEvent } from "./modules/ui/hudPresenter.js";
 import {
   MenuPresenter,
   MenuPresenterEvent,
-} from "./modules/ui/MenuPresenter.js";
-import { PlayerController } from "./modules/input/PlayerController.js";
-import { RenderPresenter } from "./modules/renderer/RenderPresenter.js";
+} from "./modules/ui/menuPresenter.js";
+import { PlayerController } from "./modules/input/playerController.js";
+import { RenderPresenter } from "./modules/renderer/renderPresenter.js";
 
 // Wallet UI
-import { WalletHUD, WalletHUDEvent } from "./ui/WalletHUD.js";
-import { WalletModal, WalletModalEvent } from "./ui/WalletModal.js";
-import { WalletPasswordModal } from "./ui/WalletPasswordModal.js";
+import { WalletHUD, WalletHUDEvent } from "./ui/walletHud.js";
+import { WalletModal, WalletModalEvent } from "./ui/walletModal.js";
+import { WalletPasswordModal } from "./ui/walletPasswordModal.js";
 
 const log = Logger.create("GameFacade");
 

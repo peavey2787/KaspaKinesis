@@ -1,5 +1,5 @@
 /**
- * SceneManager.js - Three.js scene management with cyberpunk aesthetics
+ * sceneManager.js - Three.js scene management with cyberpunk aesthetics
  * 
  * Features:
  * - Scene setup with fog and lighting
@@ -8,8 +8,8 @@
  * - Responsive resize handling
  */
 
-import { Logger } from '../core/Logger.js';
-import { RENDERER, COLORS } from '../core/Constants.js';
+import { Logger } from '../core/logger.js';
+import { RENDERER, COLORS } from '../core/constants.js';
 
 const log = Logger.create('SceneManager');
 

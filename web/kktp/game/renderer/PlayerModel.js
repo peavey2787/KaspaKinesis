@@ -1,5 +1,5 @@
 /**
- * PlayerModel.js - Procedural player character for DAG Dasher
+ * playerModel.js - Procedural player character for DAG Dasher
  * 
  * Features:
  * - Procedural geometry (no external models)
@@ -9,9 +9,9 @@
  * - Particle trail effect
  */
 
-import { Logger } from '../core/Logger.js';
-import { COLORS, GAME } from '../core/Constants.js';
-import { Lane } from '../engine/GameEngine.js';
+import { Logger } from '../core/logger.js';
+import { COLORS, GAME } from '../core/constants.js';
+import { Lane } from '../engine/gameEngine.js';
 
 const log = Logger.create('PlayerModel');
 

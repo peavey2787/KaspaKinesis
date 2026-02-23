@@ -1,5 +1,5 @@
 /**
- * ObstacleFactory.js - Procedural obstacle and collectible generation
+ * obstacleFactory.js - Procedural obstacle and collectible generation
  * 
  * Features:
  * - Multiple obstacle types (barriers, walls, low obstacles)
@@ -8,9 +8,9 @@
  * - Object pooling for performance
  */
 
-import { Logger } from '../core/Logger.js';
+import { Logger } from '../core/logger.js';
 import { COLORS, GAME, POWERUPS, BARRIER_TYPES, PLATFORM_TYPES } from '../constants/constants.js';
-import { EntityType } from '../engine/GameEngine.js';
+import { EntityType } from '../engine/gameEngine.js';
 
 const log = Logger.create('ObstacleFactory');
 

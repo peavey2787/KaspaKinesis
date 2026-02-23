@@ -1,13 +1,13 @@
 /**
- * GameEngine.js - Core game orchestration for DAG Dasher
+ * gameEngine.js - Core game orchestration for DAG Dasher
  * 
  * Refactored to use modular mixins:
- * - EntityManager.js - Entity spawning and lifecycle (with object pooling)
- * - PhysicsSystem.js - Collision detection and jump physics
- * - EntropySource.js - VRF entropy and deterministic randomness
- * - GameState.js - Constants, enums, and formatting utilities
- * - PlayerPhysicsMixin.js - Player movement (lane switching)
- * - PowerupSystem.js - Powerup lifecycle management
+ * - entityManager.js - Entity spawning and lifecycle (with object pooling)
+ * - physicsSystem.js - Collision detection and jump physics
+ * - entropySource.js - VRF entropy and deterministic randomness
+ * - gameState.js - Constants, enums, and formatting utilities
+ * - playerPhysicsMixin.js - Player movement (lane switching)
+ * - powerupSystem.js - Powerup lifecycle management
  * 
  * This file now focuses on:
  * - Game state machine (IDLE → COUNTDOWN → RUNNING → PAUSED → ENDED)
@@ -17,17 +17,17 @@
  * - Multiplayer state sync
  */
 
-import { EventEmitter } from '../core/EventEmitter.js';
-import { Logger } from '../core/Logger.js';
+import { EventEmitter } from '../core/eventEmitter.js';
+import { Logger } from '../core/logger.js';
 import { GAME, ACTION } from '../constants/constants.js';
 
 // Sub-modules
-import { GameState, GameEvent, Lane, EntityType, formatRaceTime } from './GameState.js';
-import { EntityManagerMixin } from './EntityManager.js';
-import { PhysicsSystemMixin } from './PhysicsSystem.js';
-import { EntropySourceMixin } from './EntropySource.js';
-import { PlayerControllerMixin } from './PlayerPhysicsMixin.js';
-import { PowerupSystemMixin } from './PowerupSystem.js';
+import { GameState, GameEvent, Lane, EntityType, formatRaceTime } from './gameState.js';
+import { EntityManagerMixin } from './entityManager.js';
+import { PhysicsSystemMixin } from './physicsSystem.js';
+import { EntropySourceMixin } from './entropySource.js';
+import { PlayerControllerMixin } from './playerPhysicsMixin.js';
+import { PowerupSystemMixin } from './powerupSystem.js';
 
 const log = Logger.create('GameEngine');
 

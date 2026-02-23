@@ -1,9 +1,9 @@
 /**
- * TopBar.js - Top bar with coins and integrity shield
+ * topBar.js - Top bar with coins and integrity shield
  */
 
-import { COLORS } from "../../../core/Constants.js";
-import { IntegrityState } from "../../../integrity/IntegrityMonitor.js";
+import { COLORS } from "../../../core/constants.js";
+import { IntegrityState } from "../../../integrity/integrityMonitor.js";
 import { HUD_LAYOUT } from "../constants.js";
 
 export class TopBar {

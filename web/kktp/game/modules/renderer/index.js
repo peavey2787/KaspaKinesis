@@ -2,4 +2,4 @@
  * Renderer module - exports
  */
 
-export { RenderPresenter, RenderPresenterEvent } from './RenderPresenter.js';
+export { RenderPresenter, RenderPresenterEvent } from './renderPresenter.js';

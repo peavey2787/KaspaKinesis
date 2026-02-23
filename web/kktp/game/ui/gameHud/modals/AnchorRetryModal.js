@@ -1,9 +1,9 @@
 /**
- * AnchorRetryModal.js - Modal for anchor failure retry
+ * anchorRetryModal.js - Modal for anchor failure retry
  */
 
-import { Logger } from "../../../core/Logger.js";
-import { ToastManager } from "../notifications/ToastManager.js";
+import { Logger } from "../../../core/logger.js";
+import { ToastManager } from "../notifications/toastManager.js";
 import { HUD_STYLES } from "../constants.js";
 
 const log = Logger.create("AnchorRetryModal");

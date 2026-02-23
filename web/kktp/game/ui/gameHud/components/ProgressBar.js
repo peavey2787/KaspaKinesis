@@ -1,8 +1,8 @@
 /**
- * ProgressBar.js - Progress bar with opponent tracking and race timer
+ * progressBar.js - Progress bar with opponent tracking and race timer
  */
 
-import { COLORS } from "../../../core/Constants.js";
+import { COLORS } from "../../../core/constants.js";
 import { HUD_LAYOUT } from "../constants.js";
 
 export class ProgressBar {

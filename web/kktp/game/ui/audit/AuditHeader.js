@@ -1,12 +1,12 @@
 /**
- * AuditHeader.js - Audit view header component
+ * auditHeader.js - Audit view header component
  * 
  * Single Responsibility: Render the header with title, subtitle, and action buttons
  */
 
-import { COLORS } from '../../core/Constants.js';
-import { HEADER_STYLES } from './AuditStyles.js';
-import { createButton } from './ButtonHelper.js';
+import { COLORS } from '../../core/constants.js';
+import { HEADER_STYLES } from './auditStyles.js';
+import { createButton } from './buttonHelper.js';
 
 /**
  * Creates the audit view header

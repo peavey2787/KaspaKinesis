@@ -1,7 +1,7 @@
 /**
- * EntropySource.js - VRF entropy and deterministic randomness
+ * entropySource.js - VRF entropy and deterministic randomness
  *
- * Extracted from GameEngine.js for separation of concerns.
+ * Extracted from gameEngine.js for separation of concerns.
  * Handles:
  * - VRF-based deterministic random generation via kkGameEngine.getRandom()
  * - Prefetch queue to keep sync RNG fast
@@ -10,7 +10,7 @@
  * This is the "Secret Sauce" - portable entropy for any game.
  */
 
-import { Logger } from "../core/Logger.js";
+import { Logger } from "../core/logger.js";
 
 const log = Logger.create("EntropySource");
 
@@ -36,7 +36,6 @@ export const EntropySourceMixin = {
     this._vrfMinQueue = 8;
     this._vrfBatchSize = 16;
     this._vrfCancelled = false;
-    this._strictVrf = false;
   },
 
   /**
@@ -44,16 +43,13 @@ export const EntropySourceMixin = {
    * @param {Object} options
    * @param {string} options.vrfSeed - Initial VRF seed for obstacle generation
    * @param {Object} options.kkGameEngine - kkGameEngine instance for VRF
-   * @param {boolean} [options.strictVrf=false] - If true, throw when VRF queue is empty instead of using fallback (use for production/auditability).
    */
   _setupEntropySource(options = {}) {
-    // Store initial seed as fallback
     this._initialSeed = options.vrfSeed;
-    this._spawnCounter = 0; // Reset per game for replay verification
+    this._spawnCounter = 0;
     this._vrfCounter = 0;
     this._vrfQueue = [];
     this._vrfCancelled = false;
-    this._strictVrf = options.strictVrf === true;
 
     this._kkGameEngine = options.kkGameEngine ?? null;
 
@@ -67,8 +63,7 @@ export const EntropySourceMixin = {
 
   /**
    * Get VRF random value using kkGameEngine.getRandom() outputs.
-   * When strictVrf is true, throws if the queue is empty (no fallback).
-   * When strictVrf is false, uses _hashToRandom fallback (not VRF-auditable; use strictVrf for production if auditability is required).
+   * Throws if the VRF queue is empty (no fallback; production-auditable only).
    * @returns {number} Random value 0-1
    */
   _getVrfRandom() {
@@ -82,14 +77,7 @@ export const EntropySourceMixin = {
       return this._hexToRandom(outputHex);
     }
 
-    if (this._strictVrf) {
-      throw new Error("VRF queue empty – cannot generate auditable randomness");
-    }
-
-    // Last-resort fallback (not VRF-auditable; use strictVrf for production if auditability is required)
-    log.warn("VRF queue empty - using fallback hash");
-    this._spawnCounter++;
-    return this._hashToRandom(`${this._initialSeed}:${this._spawnCounter}`);
+    throw new Error("VRF queue empty – cannot generate auditable randomness");
   },
 
   /**
@@ -159,32 +147,6 @@ export const EntropySourceMixin = {
   },
 
   /**
-   * Convert string to deterministic random value 0-1
-   * Uses FNV-1a hash with MurmurHash3 finalizer for better distribution
-   * @param {string} input - Input string to hash
-   * @returns {number} Random value 0-1
-   */
-  _hashToRandom(input) {
-    // FNV-1a hash - much better distribution than djb2
-    let hash = 2166136261; // FNV offset basis
-    for (let i = 0; i < input.length; i++) {
-      hash ^= input.charCodeAt(i);
-      // FNV prime multiplication (use imul for proper 32-bit math)
-      hash = Math.imul(hash, 16777619);
-    }
-
-    // MurmurHash3 finalizer - avalanche effect for better bit distribution
-    hash ^= hash >>> 16;
-    hash = Math.imul(hash, 2246822507);
-    hash ^= hash >>> 13;
-    hash = Math.imul(hash, 3266489909);
-    hash ^= hash >>> 16;
-
-    // Normalize to 0-1 (use unsigned 32-bit conversion)
-    return (hash >>> 0) / 4294967295;
-  },
-
-  /**
    * Get current entropy state for audit/replay
    * @returns {Object} Entropy state snapshot
    */
@@ -215,7 +177,6 @@ export const EntropySourceMixin = {
     this._vrfCancelled = true;
     this._kkGameEngine = null;
     this._initialSeed = null;
-    this._vrfQueue = null;
     this._vrfQueue = [];
 
     log.debug("Entropy source destroyed");
