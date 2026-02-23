@@ -1,6 +1,9 @@
 /**
  * CryptoUtils.js - Local crypto helpers for game modules
+ * SHA-256 from core/cryptoUtils (noble only, no Web Crypto).
  */
+
+import { sha256 as coreSha256 } from "../../core/cryptoUtils.js";
 
 export function hexToBytes(hex) {
   if (!hex) {
@@ -30,8 +33,8 @@ export function bytesToHex(bytes) {
 
 export async function sha256(data) {
   const input = typeof data === "string" ? new TextEncoder().encode(data) : data;
-  const digest = await crypto.subtle.digest("SHA-256", input);
-  return bytesToHex(new Uint8Array(digest));
+  const digest = await coreSha256(input);
+  return bytesToHex(digest);
 }
 
 const CryptoUtils = { hexToBytes, bytesToHex, sha256 };

@@ -102,6 +102,49 @@ export function hexToString(hex) {
   return hexToUtf8(hex);
 }
 
+/**
+ * Convert a UTF-8 string to a lowercase hex string (2 hex chars per byte).
+ * @param {string} str
+ * @returns {string} Lowercase hex string.
+ */
+export function stringToHex(str) {
+  if (typeof str !== "string") return "";
+  return bytesToHex(new TextEncoder().encode(str));
+}
+
+/**
+ * Convert a hex string to a binary string (4 bits per hex char, 0/1).
+ * Strips optional 0x prefix; validates even length and hex charset.
+ * @param {string} hex
+ * @returns {string} Binary string of 0s and 1s.
+ * @throws {Error} If hex is not a valid even-length hex string.
+ */
+export function hexToBinary(hex) {
+  if (!hex) return "";
+  const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
+  if (clean.length % 2 !== 0) throw new Error("Invalid hex string: odd length");
+  if (!/^[0-9a-fA-F]*$/.test(clean)) throw new Error("Invalid hex string: bad charset");
+  return clean
+    .split("")
+    .map((char) => parseInt(char, 16).toString(2).padStart(4, "0"))
+    .join("");
+}
+
+/**
+ * Convert a binary string (0/1) to a lowercase hex string (4 bits per char).
+ * @param {string} bin
+ * @returns {string} Lowercase hex string.
+ */
+export function binaryToHex(bin) {
+  if (!bin || typeof bin !== "string") return "";
+  let hex = "";
+  for (let i = 0; i < bin.length; i += 4) {
+    const nibble = bin.slice(i, i + 4);
+    hex += parseInt(nibble, 2).toString(16);
+  }
+  return hex;
+}
+
 // ─────────────────────────────────────────────────────────────
 // Base64 ↔ Byte conversions
 // ─────────────────────────────────────────────────────────────

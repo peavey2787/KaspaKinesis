@@ -1,5 +1,9 @@
 import { Logger, LogModule } from "../../../../core/logger.js";
+import { hexToBytes, bytesToHex } from "../../../../core/conversions.js";
+import { sha512 } from "../../../../core/cryptoUtils.js";
+import * as jsrsasign from "https://esm.sh/jsrsasign@11.1.0";
 
+const { KEYUTIL, KJUR } = jsrsasign;
 const log = Logger.create(LogModule.vrf.core.nistVerifier);
 
 // This is the JWK representation of the NIST 2.0 Beta Key.
@@ -43,25 +47,6 @@ function bytesToBase64Url(bytes) {
   }
   const base64 = btoa(binary);
   return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-function hexToBytes(hex) {
-  const clean = String(hex || "").replace(/[^0-9a-fA-F]/g, "");
-  if (clean.length === 0) return new Uint8Array(0);
-  if (clean.length % 2 !== 0) {
-    throw new Error("Invalid hex length for NIST field");
-  }
-  const bytes = new Uint8Array(clean.length / 2);
-  for (let i = 0; i < clean.length; i += 2) {
-    bytes[i / 2] = parseInt(clean.slice(i, i + 2), 16);
-  }
-  return bytes;
-}
-
-function bytesToHex(bytes) {
-  return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
 }
 
 function u32be(value) {
@@ -224,6 +209,20 @@ function extractSpkiFromX509(derBytes) {
   throw new Error("SubjectPublicKeyInfo not found in certificate");
 }
 
+function bytesToBase64(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function spkiToPem(spkiBytes) {
+  const b64 = bytesToBase64(spkiBytes);
+  const wrapped = b64.replace(/(.{64})/g, "$1\n").trim();
+  return "-----BEGIN PUBLIC KEY-----\n" + wrapped + "\n-----END PUBLIC KEY-----";
+}
+
 async function fetchCertificatePem(certificateId) {
   const url = `${CERT_BASE_URL}${certificateId}`;
   const res = await fetch(url);
@@ -231,6 +230,15 @@ async function fetchCertificatePem(certificateId) {
     throw new Error(`NIST certificate fetch failed: ${res.status}`);
   }
   return await res.text();
+}
+
+function getPublicKeyFromJwk(jwk) {
+  return KEYUTIL.getKey(jwk);
+}
+
+function getPublicKeyFromSpki(spkiBytes) {
+  const pem = spkiToPem(spkiBytes);
+  return KEYUTIL.getKey(pem);
 }
 
 export const NistVerifier = {
@@ -245,13 +253,7 @@ export const NistVerifier = {
         const pem = await fetchCertificatePem(certId);
         const der = pemToDerBytes(pem);
         const spki = extractSpkiFromX509(der);
-        const key = await crypto.subtle.importKey(
-          "spki",
-          spki,
-          { name: "RSASSA-PKCS1-v1_5", hash: "SHA-512" },
-          false,
-          ["verify"],
-        );
+        const key = getPublicKeyFromSpki(spki);
         cachedKey = key;
         cachedKeyId = certId;
         return key;
@@ -294,13 +296,7 @@ export const NistVerifier = {
       log.debug("NistVerifier: n trimmed bytes =", trimmedN.length);
       log.debug("NistVerifier: e bytes =", rawE.length);
       try {
-        const key = await crypto.subtle.importKey(
-          "jwk",
-          buildJwk(trimmedN),
-          { name: "RSA-PSS", hash: "SHA-512" },
-          false,
-          ["verify"],
-        );
+        const key = getPublicKeyFromJwk(buildJwk(trimmedN));
         cachedKey = key;
         cachedKeyId = certId || cachedKeyId;
         return key;
@@ -316,13 +312,7 @@ export const NistVerifier = {
               drop,
             );
             try {
-              const key = await crypto.subtle.importKey(
-                "jwk",
-                buildJwk(headSlice),
-                { name: "RSA-PSS", hash: "SHA-512" },
-                false,
-                ["verify"],
-              );
+              const key = getPublicKeyFromJwk(buildJwk(headSlice));
               cachedKey = key;
               cachedKeyId = certId || cachedKeyId;
               return key;
@@ -339,13 +329,7 @@ export const NistVerifier = {
               drop,
             );
             try {
-              const key = await crypto.subtle.importKey(
-                "jwk",
-                buildJwk(tailSlice),
-                { name: "RSA-PSS", hash: "SHA-512" },
-                false,
-                ["verify"],
-              );
+              const key = getPublicKeyFromJwk(buildJwk(tailSlice));
               cachedKey = key;
               cachedKeyId = certId || cachedKeyId;
               return key;
@@ -392,8 +376,8 @@ export const NistVerifier = {
       ).replace(/[^0-9a-fA-F]/g, "");
       if (expectedOutput) {
         const digestInput = concatBytes([message, signature]);
-        const digest = await crypto.subtle.digest("SHA-512", digestInput);
-        const digestHex = bytesToHex(new Uint8Array(digest));
+        const digest = sha512(digestInput);
+        const digestHex = bytesToHex(digest);
         if (digestHex !== expectedOutput.toLowerCase()) {
           log.error("NistVerifier: outputValue mismatch", {
             expected: expectedOutput.toLowerCase(),
@@ -405,12 +389,10 @@ export const NistVerifier = {
         }
       }
 
-      return await crypto.subtle.verify(
-        { name: "RSASSA-PKCS1-v1_5" },
-        publicKey,
-        signature,
-        message,
-      );
+      const sig = new KJUR.crypto.Signature({ alg: "SHA512withRSA" });
+      sig.init(publicKey);
+      sig.updateHex(bytesToHex(message));
+      return sig.verify(sigHex);
     } catch (err) {
       log.error("NistVerifier: Verification Logic Failed:", err);
       return false;

@@ -1,6 +1,14 @@
 import { sha256 } from "https://esm.sh/@noble/hashes@1.3.0/sha256";
 import { logError, logInfo } from "./logs/logger.js";
-// Core cryptographic and conversion helpers for the beacon
+import {
+  hexToBytes,
+  bytesToHex,
+  hexToBinary,
+  binaryToHex,
+} from "../../../../core/conversions.js";
+
+// Re-export for ent-mon.html, fetcher/index.html, folding.js, etc.
+export { hexToBinary, binaryToHex, hexToBytes };
 
 // Throws on error, never silently falls back. Uses @noble/hashes (no browser crypto).
 export async function sha256Hash(input) {
@@ -22,32 +30,6 @@ export async function sha256Hash(input) {
   return bytesToHex(out);
 }
 
-// Convert hex string to byte array (validates input)
-export function hexToBytes(hex) {
-  if (
-    typeof hex !== "string" ||
-    hex.length % 2 !== 0 ||
-    !/^[0-9a-fA-F]+$/.test(hex)
-  ) {
-    logError({ msg: "hexToBytes: Invalid hex input", hex });
-    throw new Error("hexToBytes: Input must be even-length hex string");
-  }
-  const bytes = [];
-  for (let i = 0; i < hex.length; i += 2) {
-    const byte = parseInt(hex.substr(i, 2), 16);
-    if (isNaN(byte)) {
-      logError({
-        msg: "hexToBytes: Invalid byte",
-        index: i,
-        byte: hex.substr(i, 2),
-      });
-      throw new Error("hexToBytes: Invalid byte");
-    }
-    bytes.push(byte);
-  }
-  return new Uint8Array(bytes);
-}
-
 // Convert byte array to position array
 export function bytesToPositions(bytes, count) {
   const positions = [];
@@ -60,26 +42,6 @@ export function bytesToPositions(bytes, count) {
     positions.push((bytes[index] + offset * 17) % 256);
   }
   return positions;
-}
-
-// Convert hex to binary string (4 bits per hex char)
-export function hexToBinary(hex) {
-  return hex
-    .split("")
-    .map((char) => {
-      return parseInt(char, 16).toString(2).padStart(4, "0");
-    })
-    .join("");
-}
-
-// Convert binary string to hex
-export function binaryToHex(bin) {
-  let hex = "";
-  for (let i = 0; i < bin.length; i += 4) {
-    const nibble = bin.substr(i, 4);
-    hex += parseInt(nibble, 2).toString(16);
-  }
-  return hex;
 }
 
 /**
@@ -146,11 +108,4 @@ export async function runSha256TestVectors() {
     }
   }
   logInfo("SHA-256 test vectors passed");
-}
-
-// Convert byte array to hex string
-export function bytesToHex(bytes) {
-  return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
 }

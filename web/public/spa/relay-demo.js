@@ -13721,6 +13721,19 @@ function hexToString(hex) {
   return hexToUtf8(hex);
 }
 __name(hexToString, "hexToString");
+function stringToHex(str) {
+  if (typeof str !== "string") return "";
+  return bytesToHex(new TextEncoder().encode(str));
+}
+__name(stringToHex, "stringToHex");
+function hexToBinary(hex) {
+  if (!hex) return "";
+  const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
+  if (clean.length % 2 !== 0) throw new Error("Invalid hex string: odd length");
+  if (!/^[0-9a-fA-F]*$/.test(clean)) throw new Error("Invalid hex string: bad charset");
+  return clean.split("").map((char) => parseInt(char, 16).toString(2).padStart(4, "0")).join("");
+}
+__name(hexToBinary, "hexToBinary");
 function base64ToBytes(b64) {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
@@ -23208,46 +23221,6 @@ function payloadToHex(payload) {
   return stringToHex(str).toLowerCase();
 }
 __name(payloadToHex, "payloadToHex");
-function stringToHex(str) {
-  return Array.from(new TextEncoder().encode(str)).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-__name(stringToHex, "stringToHex");
-function hexToString2(hex) {
-  if (hex.startsWith("0x")) hex = hex.slice(2);
-  const bytes = new Uint8Array(
-    hex.match(/.{1,2}/g).map((byte) => parseInt(byte, 16))
-  );
-  return new TextDecoder().decode(bytes);
-}
-__name(hexToString2, "hexToString");
-function bytesToHex2(bytes) {
-  return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-__name(bytesToHex2, "bytesToHex");
-function hexToBytes3(hex) {
-  if (hex.startsWith("0x")) hex = hex.slice(2);
-  if (hex.length !== 64 && hex.length !== 66) {
-    throw new Error(
-      "Key must be 32 bytes (64 hex chars) or compressed secp256k1 public key (66 hex chars)"
-    );
-  }
-  const arr = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < arr.length; i++) {
-    arr[i] = parseInt(hex.substr(i * 2, 2), 16);
-  }
-  return arr;
-}
-__name(hexToBytes3, "hexToBytes");
-function hexToUtf82(hex) {
-  if (typeof hex !== "string" || hex.length === 0) return "";
-  if (hex.length % 2 !== 0) throw new Error("Invalid hex string length");
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < hex.length; i += 2) {
-    bytes[i / 2] = parseInt(hex.substring(i, i + 2), 16);
-  }
-  return new TextDecoder().decode(bytes);
-}
-__name(hexToUtf82, "hexToUtf8");
 function dehydrateTx({ tx, block, decodedPayload }) {
   if (!tx) {
     return null;
@@ -23286,14 +23259,17 @@ function dehydrateBlock(block) {
 }
 __name(dehydrateBlock, "dehydrateBlock");
 function getPublicKeyBytes(prvKeyHex) {
-  const prvKeyBytes = hexToBytes3(prvKeyHex);
+  const prvKeyBytes = hexToBytes2(prvKeyHex);
+  if (prvKeyBytes.length !== 32) {
+    throw new Error("Private key must be 32 bytes (64 hex chars)");
+  }
   const pubKeyBytes = secp.getPublicKey(prvKeyBytes, true);
   return pubKeyBytes;
 }
 __name(getPublicKeyBytes, "getPublicKeyBytes");
 function getPublicKeyHex(prvKeyHex) {
   const pubKeyBytes = getPublicKeyBytes(prvKeyHex);
-  return bytesToHex2(pubKeyBytes);
+  return bytesToHex(pubKeyBytes);
 }
 __name(getPublicKeyHex, "getPublicKeyHex");
 async function deriveChildKeyPair({
@@ -26237,7 +26213,7 @@ async function walkDagRange({
           let decodedPayload = void 0;
           if (tx.payload) {
             try {
-              decodedPayload = hexToString2(tx.payload);
+              decodedPayload = hexToString(tx.payload);
             } catch (e) {
               decodedPayload = void 0;
             }
@@ -27633,7 +27609,7 @@ var _KaspaBlockScanner = class _KaspaBlockScanner {
     let decodedPayload = null;
     if (payloadMatch) {
       try {
-        decodedPayload = hexToString2(payloadHex);
+        decodedPayload = hexToString(payloadHex);
       } catch (e) {
       }
     }
@@ -28041,8 +28017,8 @@ var _DHSession = class _DHSession {
     } else {
       this.myPublicKeyHex = getPublicKeyHex(privateKeyHex);
     }
-    this.myPrivateKeyBytes = hexToBytes3(privateKeyHex);
-    this.myPublicKeyBytes = hexToBytes3(this.myPublicKeyHex);
+    this.myPrivateKeyBytes = hexToBytes2(privateKeyHex);
+    this.myPublicKeyBytes = hexToBytes2(this.myPublicKeyHex);
     return {
       type: "DH_INIT",
       publicKey: this.myPublicKeyHex,
@@ -28054,7 +28030,7 @@ var _DHSession = class _DHSession {
    */
   async respondToHandshake(peerPublicKeyHex) {
     this.peerPublicKeyHex = peerPublicKeyHex;
-    this.peerPublicKeyBytes = hexToBytes3(peerPublicKeyHex);
+    this.peerPublicKeyBytes = hexToBytes2(peerPublicKeyHex);
     this.sharedSecretBytes = secp2.getSharedSecret(
       this.myPrivateKeyBytes,
       this.peerPublicKeyBytes,
@@ -28074,7 +28050,7 @@ var _DHSession = class _DHSession {
    */
   deriveSharedSecret(peerPublicKeyHex) {
     this.peerPublicKeyHex = peerPublicKeyHex;
-    this.peerPublicKeyBytes = hexToBytes3(peerPublicKeyHex);
+    this.peerPublicKeyBytes = hexToBytes2(peerPublicKeyHex);
     this.sharedSecretBytes = secp2.getSharedSecret(
       this.myPrivateKeyBytes,
       this.peerPublicKeyBytes,
@@ -28090,7 +28066,7 @@ var _DHSession = class _DHSession {
    */
   encryptMessage(plaintext) {
     if (!this.sessionKey) throw new Error("Session not established");
-    const sessionKeyHex = bytesToHex2(this.sessionKey);
+    const sessionKeyHex = bytesToHex(this.sessionKey);
     return encryptXChaCha20Poly1305(plaintext, sessionKeyHex);
   }
   /**
@@ -28098,7 +28074,7 @@ var _DHSession = class _DHSession {
    */
   decryptMessage(cipherText) {
     if (!this.sessionKey) throw new Error("Session not established");
-    const sessionKeyHex = bytesToHex2(this.sessionKey);
+    const sessionKeyHex = bytesToHex(this.sessionKey);
     return decryptXChaCha20Poly1305(cipherText, sessionKeyHex);
   }
 };
@@ -28233,7 +28209,7 @@ async function sha256Hash(input) {
   let data;
   if (typeof input === "string") {
     if (/^[0-9a-fA-F]+$/.test(input) && input.length % 2 === 0) {
-      data = hexToBytes4(input);
+      data = hexToBytes2(input);
     } else {
       data = new TextEncoder().encode(input);
     }
@@ -28243,30 +28219,9 @@ async function sha256Hash(input) {
     throw new Error("sha256Hash: input must be string or Uint8Array");
   }
   const out = sha2562(data);
-  return bytesToHex3(out);
+  return bytesToHex(out);
 }
 __name(sha256Hash, "sha256Hash");
-function hexToBytes4(hex) {
-  if (typeof hex !== "string" || hex.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hex)) {
-    logError({ msg: "hexToBytes: Invalid hex input", hex });
-    throw new Error("hexToBytes: Input must be even-length hex string");
-  }
-  const bytes = [];
-  for (let i = 0; i < hex.length; i += 2) {
-    const byte = parseInt(hex.substr(i, 2), 16);
-    if (isNaN(byte)) {
-      logError({
-        msg: "hexToBytes: Invalid byte",
-        index: i,
-        byte: hex.substr(i, 2)
-      });
-      throw new Error("hexToBytes: Invalid byte");
-    }
-    bytes.push(byte);
-  }
-  return new Uint8Array(bytes);
-}
-__name(hexToBytes4, "hexToBytes");
 function bytesToPositions(bytes, count) {
   const positions = [];
   for (let i = 0; i < count && i < bytes.length; i++) {
@@ -28280,12 +28235,6 @@ function bytesToPositions(bytes, count) {
   return positions;
 }
 __name(bytesToPositions, "bytesToPositions");
-function hexToBinary(hex) {
-  return hex.split("").map((char) => {
-    return parseInt(char, 16).toString(2).padStart(4, "0");
-  }).join("");
-}
-__name(hexToBinary, "hexToBinary");
 function getBitFromHash(hexHash, pos) {
   if (typeof hexHash !== "string" || hexHash.length !== 64 || !/^[0-9a-fA-F]+$/.test(hexHash)) {
     logError({ msg: "getBitFromHash: Invalid hexHash", hexHash });
@@ -28295,7 +28244,7 @@ function getBitFromHash(hexHash, pos) {
     logError({ msg: "getBitFromHash: Invalid pos", pos });
     throw new Error("getBitFromHash: pos must be 0-255");
   }
-  const bytes = hexToBytes4(hexHash);
+  const bytes = hexToBytes2(hexHash);
   const bitIndex = pos % (bytes.length * 8);
   const byteIndex = Math.floor(bitIndex / 8);
   const bitOffset = 7 - bitIndex % 8;
@@ -28303,10 +28252,6 @@ function getBitFromHash(hexHash, pos) {
   return (byte >> bitOffset & 1).toString();
 }
 __name(getBitFromHash, "getBitFromHash");
-function bytesToHex3(bytes) {
-  return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-__name(bytesToHex3, "bytesToHex");
 
 // kktp/engine/kaspa/vrf/core/extractor.js
 async function extractBits(blocks, positions, logAnomaly, opts = {}) {
@@ -28401,7 +28346,7 @@ async function sha256FoldingRule(previousOutput, numPositions) {
   try {
     while (hashBytes.length < bytesNeeded) {
       const hash = await sha256Hash(hashInput);
-      const chunk = Array.from(hexToBytes4(hash));
+      const chunk = Array.from(hexToBytes2(hash));
       if (!hashLength) hashLength = chunk.length * 8;
       for (let b of chunk) hashBytes.push(b);
       hashInput = hash;
@@ -28451,7 +28396,7 @@ async function getInitialPositions(numPositions, seed = "beacon") {
   let hash, bytes;
   try {
     hash = await sha256Hash(seed);
-    bytes = Array.from(hexToBytes4(hash));
+    bytes = Array.from(hexToBytes2(hash));
   } catch (e) {
     try {
       logError({
@@ -28531,7 +28476,7 @@ async function whitenEntropy(bitstring) {
     throw new Error("bitstring must be a binary string");
   }
   const hash = await sha256Hash(bitstring);
-  const bytes = hexToBytes4(hash);
+  const bytes = hexToBytes2(hash);
   const whitened = Array.from(bytes).map((b) => b.toString(2).padStart(8, "0")).join("");
   try {
     logInfo({ msg: "Final whitening complete", originalLength: bitstring.length });
@@ -30865,7 +30810,30 @@ async function runNistSuite(bits, onProgress) {
 }
 __name(runNistSuite, "runNistSuite");
 
+// kktp/core/cryptoUtils.js
+import { sha256 as nobleSha256 } from "https://esm.sh/@noble/hashes@1.3.0/sha256";
+import { hmac } from "https://esm.sh/@noble/hashes@1.3.0/hmac";
+import { sha512 as nobleSha512 } from "https://esm.sh/@noble/hashes@1.4.0/sha2";
+async function sha2563(data) {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data || []);
+  return Promise.resolve(nobleSha256(bytes));
+}
+__name(sha2563, "sha256");
+async function hmacSha256(key, data) {
+  const keyBytes = key instanceof Uint8Array ? key : new Uint8Array(key || []);
+  const dataBytes = data instanceof Uint8Array ? data : new Uint8Array(data || []);
+  return Promise.resolve(hmac(nobleSha256, keyBytes, dataBytes));
+}
+__name(hmacSha256, "hmacSha256");
+function sha512(data) {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data || []);
+  return nobleSha512(bytes);
+}
+__name(sha512, "sha512");
+
 // kktp/engine/kaspa/vrf/core/nistVerifier.js
+import * as jsrsasign from "https://esm.sh/jsrsasign@11.1.0";
+var { KEYUTIL, KJUR } = jsrsasign;
 var log11 = Logger.create(LogModule.vrf.core.nistVerifier);
 var NIST_JWK = {
   kty: "RSA",
@@ -30905,23 +30873,6 @@ function bytesToBase64Url(bytes) {
   return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 __name(bytesToBase64Url, "bytesToBase64Url");
-function hexToBytes5(hex) {
-  const clean = String(hex || "").replace(/[^0-9a-fA-F]/g, "");
-  if (clean.length === 0) return new Uint8Array(0);
-  if (clean.length % 2 !== 0) {
-    throw new Error("Invalid hex length for NIST field");
-  }
-  const bytes = new Uint8Array(clean.length / 2);
-  for (let i = 0; i < clean.length; i += 2) {
-    bytes[i / 2] = parseInt(clean.slice(i, i + 2), 16);
-  }
-  return bytes;
-}
-__name(hexToBytes5, "hexToBytes");
-function bytesToHex4(bytes) {
-  return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-__name(bytesToHex4, "bytesToHex");
 function u32be(value) {
   const v = Number(value || 0) >>> 0;
   return new Uint8Array([
@@ -30961,26 +30912,26 @@ function buildSignedData(pulse) {
   const version = utf8Bytes(pulse.version || "");
   const cipherSuite = u32be(pulse.cipherSuite);
   const period = u32be(pulse.period);
-  const certificateId = hexToBytes5(pulse.certificateId || "");
+  const certificateId = hexToBytes2(pulse.certificateId || "");
   const chainIndex = u64be(pulse.chainIndex);
   const pulseIndex = u64be(pulse.pulseIndex);
   const timeStamp = utf8Bytes(pulse.timeStamp || pulse.time || "");
-  const localRandomValue = hexToBytes5(pulse.localRandomValue || pulse.seedValue || "");
-  const externalSourceId = hexToBytes5(pulse.external?.sourceId || "");
+  const localRandomValue = hexToBytes2(pulse.localRandomValue || pulse.seedValue || "");
+  const externalSourceId = hexToBytes2(pulse.external?.sourceId || "");
   const externalStatusCode = u32be(pulse.external?.statusCode);
-  const externalValue = hexToBytes5(pulse.external?.value || "");
+  const externalValue = hexToBytes2(pulse.external?.value || "");
   const listValues = Array.isArray(pulse.listValues) ? pulse.listValues : [];
   const listValueChunks = [];
   if (listValues.length > 0) {
     for (const item of listValues) {
-      const valueBytes = hexToBytes5(item?.value || "");
+      const valueBytes = hexToBytes2(item?.value || "");
       listValueChunks.push(u32be(valueBytes.length), valueBytes);
     }
   } else if (pulse.previousOutputValue) {
-    const valueBytes = hexToBytes5(pulse.previousOutputValue);
+    const valueBytes = hexToBytes2(pulse.previousOutputValue);
     listValueChunks.push(u32be(valueBytes.length), valueBytes);
   }
-  const precommitmentValue = hexToBytes5(pulse.precommitmentValue || "");
+  const precommitmentValue = hexToBytes2(pulse.precommitmentValue || "");
   const statusCode = u32be(pulse.statusCode);
   return concatBytes([
     u32be(uri.length),
@@ -31075,6 +31026,20 @@ function extractSpkiFromX509(derBytes) {
   throw new Error("SubjectPublicKeyInfo not found in certificate");
 }
 __name(extractSpkiFromX509, "extractSpkiFromX509");
+function bytesToBase64(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+__name(bytesToBase64, "bytesToBase64");
+function spkiToPem(spkiBytes) {
+  const b64 = bytesToBase64(spkiBytes);
+  const wrapped = b64.replace(/(.{64})/g, "$1\n").trim();
+  return "-----BEGIN PUBLIC KEY-----\n" + wrapped + "\n-----END PUBLIC KEY-----";
+}
+__name(spkiToPem, "spkiToPem");
 async function fetchCertificatePem(certificateId) {
   const url = `${CERT_BASE_URL}${certificateId}`;
   const res = await fetch(url);
@@ -31084,6 +31049,15 @@ async function fetchCertificatePem(certificateId) {
   return await res.text();
 }
 __name(fetchCertificatePem, "fetchCertificatePem");
+function getPublicKeyFromJwk(jwk) {
+  return KEYUTIL.getKey(jwk);
+}
+__name(getPublicKeyFromJwk, "getPublicKeyFromJwk");
+function getPublicKeyFromSpki(spkiBytes) {
+  const pem = spkiToPem(spkiBytes);
+  return KEYUTIL.getKey(pem);
+}
+__name(getPublicKeyFromSpki, "getPublicKeyFromSpki");
 var NistVerifier = {
   async getPublicKey(pulse) {
     const certId = pulse?.certificateHash || pulse?.certificateId;
@@ -31096,13 +31070,7 @@ var NistVerifier = {
         const pem = await fetchCertificatePem(certId);
         const der = pemToDerBytes(pem);
         const spki = extractSpkiFromX509(der);
-        const key = await crypto.subtle.importKey(
-          "spki",
-          spki,
-          { name: "RSASSA-PKCS1-v1_5", hash: "SHA-512" },
-          false,
-          ["verify"]
-        );
+        const key = getPublicKeyFromSpki(spki);
         cachedKey = key;
         cachedKeyId = certId;
         return key;
@@ -31143,13 +31111,7 @@ var NistVerifier = {
       log11.debug("NistVerifier: n trimmed bytes =", trimmedN.length);
       log11.debug("NistVerifier: e bytes =", rawE.length);
       try {
-        const key = await crypto.subtle.importKey(
-          "jwk",
-          buildJwk(trimmedN),
-          { name: "RSA-PSS", hash: "SHA-512" },
-          false,
-          ["verify"]
-        );
+        const key = getPublicKeyFromJwk(buildJwk(trimmedN));
         cachedKey = key;
         cachedKeyId = certId || cachedKeyId;
         return key;
@@ -31165,13 +31127,7 @@ var NistVerifier = {
               drop
             );
             try {
-              const key = await crypto.subtle.importKey(
-                "jwk",
-                buildJwk(headSlice),
-                { name: "RSA-PSS", hash: "SHA-512" },
-                false,
-                ["verify"]
-              );
+              const key = getPublicKeyFromJwk(buildJwk(headSlice));
               cachedKey = key;
               cachedKeyId = certId || cachedKeyId;
               return key;
@@ -31187,13 +31143,7 @@ var NistVerifier = {
               drop
             );
             try {
-              const key = await crypto.subtle.importKey(
-                "jwk",
-                buildJwk(tailSlice),
-                { name: "RSA-PSS", hash: "SHA-512" },
-                false,
-                ["verify"]
-              );
+              const key = getPublicKeyFromJwk(buildJwk(tailSlice));
               cachedKey = key;
               cachedKeyId = certId || cachedKeyId;
               return key;
@@ -31235,8 +31185,8 @@ var NistVerifier = {
       ).replace(/[^0-9a-fA-F]/g, "");
       if (expectedOutput) {
         const digestInput = concatBytes([message, signature]);
-        const digest = await crypto.subtle.digest("SHA-512", digestInput);
-        const digestHex = bytesToHex4(new Uint8Array(digest));
+        const digest = sha512(digestInput);
+        const digestHex = bytesToHex(digest);
         if (digestHex !== expectedOutput.toLowerCase()) {
           log11.error("NistVerifier: outputValue mismatch", {
             expected: expectedOutput.toLowerCase(),
@@ -31247,12 +31197,10 @@ var NistVerifier = {
           return false;
         }
       }
-      return await crypto.subtle.verify(
-        { name: "RSASSA-PKCS1-v1_5" },
-        publicKey,
-        signature,
-        message
-      );
+      const sig = new KJUR.crypto.Signature({ alg: "SHA512withRSA" });
+      sig.init(publicKey);
+      sig.updateHex(bytesToHex(message));
+      return sig.verify(sigHex);
     } catch (err) {
       log11.error("NistVerifier: Verification Logic Failed:", err);
       return false;
@@ -31427,7 +31375,7 @@ var _VRFFacade = class _VRFFacade {
       proof = optionalProof;
     }
     if (typeof proof === "string") {
-      const json = hexToUtf82(proof);
+      const json = hexToUtf8(proof);
       proof = JSON.parse(json);
     }
     if (!proof) {
@@ -34184,67 +34132,6 @@ var _EntropyProvider = class _EntropyProvider {
 };
 __name(_EntropyProvider, "EntropyProvider");
 var EntropyProvider = _EntropyProvider;
-
-// kktp/core/cryptoUtils.js
-function fallbackHash(data) {
-  let h1 = 2166136261;
-  for (let i = 0; i < data.length; i++) {
-    h1 ^= data[i];
-    h1 = h1 * 16777619 >>> 0;
-  }
-  const out = new Uint8Array(32);
-  for (let i = 0; i < 32; i++) {
-    out[i] = h1 >> i % 4 * 8 & 255;
-  }
-  return out;
-}
-__name(fallbackHash, "fallbackHash");
-async function sha2563(data) {
-  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data || []);
-  if (globalThis.crypto?.subtle) {
-    const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
-    return new Uint8Array(digest);
-  }
-  return fallbackHash(bytes);
-}
-__name(sha2563, "sha256");
-async function hmacSha256(key, data) {
-  const keyBytes = key instanceof Uint8Array ? key : new Uint8Array(key || []);
-  const dataBytes = data instanceof Uint8Array ? data : new Uint8Array(data || []);
-  if (globalThis.crypto?.subtle) {
-    const cryptoKey = await globalThis.crypto.subtle.importKey(
-      "raw",
-      keyBytes,
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign"]
-    );
-    const signature = await globalThis.crypto.subtle.sign("HMAC", cryptoKey, dataBytes);
-    return new Uint8Array(signature);
-  }
-  const BLOCK_SIZE = 64;
-  let k = keyBytes;
-  if (k.length > BLOCK_SIZE) {
-    k = fallbackHash(k);
-  }
-  const keyPad = new Uint8Array(BLOCK_SIZE);
-  keyPad.set(k);
-  const ipad = new Uint8Array(BLOCK_SIZE);
-  const opad = new Uint8Array(BLOCK_SIZE);
-  for (let i = 0; i < BLOCK_SIZE; i++) {
-    ipad[i] = keyPad[i] ^ 54;
-    opad[i] = keyPad[i] ^ 92;
-  }
-  const inner = new Uint8Array(BLOCK_SIZE + dataBytes.length);
-  inner.set(ipad);
-  inner.set(dataBytes, BLOCK_SIZE);
-  const innerHash = fallbackHash(inner);
-  const outer = new Uint8Array(BLOCK_SIZE + innerHash.length);
-  outer.set(opad);
-  outer.set(innerHash, BLOCK_SIZE);
-  return fallbackHash(outer);
-}
-__name(hmacSha256, "hmacSha256");
 
 // kktp/blockchain/crypto/vrfManager.js
 init_constants();

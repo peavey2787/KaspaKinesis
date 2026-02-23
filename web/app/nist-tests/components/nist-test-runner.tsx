@@ -18,84 +18,12 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { kaspaPortal } from "@/kktp/engine/kaspa/kaspaPortal.js";
-
-function hexToBinary(hex: string): string {
-  return hex
-    .replace(/^0x/, "")
-    .split("")
-    .map((char) => parseInt(char, 16).toString(2).padStart(4, "0"))
-    .join("");
-}
-
-function dehydrateBlock(block: any) {
-  if (!block) return null;
-
-  const header = block.header || {};
-
-  return {
-    hash: String(header.hash || block.hash || ""),
-    timestamp: Number(header.timestamp || block.timestamp || 0),
-    blueScore: Number(header.blueScore || block.blueScore || 0),
-    daaScore: Number(header.daaScore || block.daaScore || 0),
-    txCount: Number(
-      block.txCount ??
-        header.transactionCount ??
-        header.txCount ??
-        (Array.isArray(block.transactions) ? block.transactions.length : 0),
-    ),
-    isChainBlock: !!(block.isChainBlock || header.isChainBlock),
-  };
-}
-
-function normalizeBlockForDehydrate(block: any) {
-  if (!block) return null;
-
-  const header =
-    block.header || block.verboseData?.header || block.block?.header || {};
-  const hash =
-    header.hash ||
-    block.hash ||
-    block.blockHash ||
-    block.id ||
-    block.verboseData?.hash ||
-    block.block?.hash ||
-    "";
-
-  const explicitTxCount =
-    block.txCount ??
-    block.transactionCount ??
-    header.transactionCount ??
-    header.txCount ??
-    block.verboseData?.transactionCount ??
-    block.verboseData?.txCount;
-
-  const txCollection =
-    block.transactions ||
-    block.verboseData?.transactions ||
-    block.txs ||
-    block.verboseData?.txs ||
-    block.txIds ||
-    block.verboseData?.txIds;
-
-  const txCount =
-    explicitTxCount ??
-    (Array.isArray(txCollection) ? txCollection.length : undefined);
-
-  return {
-    ...block,
-    hash,
-    header: {
-      ...header,
-      hash: header.hash || hash,
-      transactionCount: header.transactionCount ?? explicitTxCount,
-      txCount: header.txCount ?? explicitTxCount,
-    },
-    txCount,
-    transactions: Array.isArray(txCollection)
-      ? txCollection
-      : block.transactions,
-  };
-}
+import { hexToBinary } from "@/kktp/core/conversions.js";
+import { sha256Hex } from "@/kktp/core/cryptoUtils.js";
+import {
+  dehydrateBlock,
+  normalizeBlockForDehydrate,
+} from "@/kktp/engine/kaspa/utilities/utilities.js";
 
 async function ensurePortalConnected() {
   await kaspaPortal.init();
@@ -281,14 +209,6 @@ export function NISTTestRunner() {
   const [kaspaBlocks, setKaspaBlocks] = useState<DehydratedBlock[]>([]);
   const [isCollectingBlocks, setIsCollectingBlocks] = useState(false);
 
-  const sha256Hex = async (value: string) => {
-    const data = new TextEncoder().encode(value);
-    const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-    return Array.from(new Uint8Array(hashBuffer))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-  };
-
   const collectKaspaBlocksLive = useCallback(async (count: number) => {
     await ensurePortalConnected();
 
@@ -296,8 +216,8 @@ export function NISTTestRunner() {
     if (!scanner?.subscribeBlock) {
       const fallbackBlocks = await kaspaPortal.getKaspaBlocks(count);
       return (Array.isArray(fallbackBlocks) ? fallbackBlocks : [])
-        .map(normalizeBlockForDehydrate)
-        .map(dehydrateBlock)
+        .map((b: any) => normalizeBlockForDehydrate(b))
+        .map((b: any) => dehydrateBlock(b) as DehydratedBlock | null)
         .filter((block): block is DehydratedBlock => !!block && !!block.hash);
     }
 
@@ -312,7 +232,10 @@ export function NISTTestRunner() {
       }, 30000);
 
       unsubscribe = scanner.subscribeBlock((rawBlock: any) => {
-        const normalized = dehydrateBlock(normalizeBlockForDehydrate(rawBlock));
+        const normalizedInput = normalizeBlockForDehydrate(rawBlock);
+        const normalized = normalizedInput
+          ? (dehydrateBlock(normalizedInput) as DehydratedBlock | null)
+          : null;
         if (!normalized || !normalized.hash) return;
         if (seen.has(normalized.hash)) return;
 

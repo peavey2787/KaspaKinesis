@@ -8,6 +8,16 @@ import {
   Address,
   NetworkType,
 } from "../kas-wasm/kaspa.js";
+import {
+  hexToBytes,
+  bytesToHex,
+  hexToString,
+  hexToUtf8,
+  stringToHex,
+} from "../../../core/conversions.js";
+
+// Re-export conversions for existing engine callers
+export { hexToBytes, bytesToHex, hexToString, hexToUtf8, stringToHex };
 
 const MAX_PAYLOAD_BYTES = 32 * 1024; // 32KB
 const NETWORK = "testnet";
@@ -64,77 +74,59 @@ export function payloadToHex(payload) {
 }
 
 /**
- * Convert a JS string to a hex-encoded byte string (UTF-8).
- * @param {string} str - The string to encode.
- * @returns {string} Hex-encoded string.
+ * Normalize a raw block from RPC/scanner into a shape suitable for dehydrateBlock.
+ * Handles verboseData, block.block, and various header/txCount shapes.
+ * @param {Object} block - Raw block from RPC or Indexer.
+ * @returns {Object|null} Normalized block.
  */
-export function stringToHex(str) {
-  // Convert a JS string to a hex-encoded byte string (UTF-8)
-  return Array.from(new TextEncoder().encode(str))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
+export function normalizeBlockForDehydrate(block) {
+  if (!block) return null;
 
-/**
- * Convert a hex-encoded string (UTF-8) to a JS string.
- * @param {string} hex - The hex string to decode.
- * @returns {string} Decoded string.
- */
-export function hexToString(hex) {
-  // Remove optional "0x" prefix
-  if (hex.startsWith("0x")) hex = hex.slice(2);
+  const header =
+    block.header || block.verboseData?.header || block.block?.header || {};
+  const hash =
+    header.hash ||
+    block.hash ||
+    block.blockHash ||
+    block.id ||
+    block.verboseData?.hash ||
+    block.block?.hash ||
+    "";
 
-  // Convert hex → bytes → UTF‑8 string
-  const bytes = new Uint8Array(
-    hex.match(/.{1,2}/g).map((byte) => parseInt(byte, 16)),
-  );
+  const explicitTxCount =
+    block.txCount ??
+    block.transactionCount ??
+    header.transactionCount ??
+    header.txCount ??
+    block.verboseData?.transactionCount ??
+    block.verboseData?.txCount;
 
-  return new TextDecoder().decode(bytes);
-}
+  const txCollection =
+    block.transactions ||
+    block.verboseData?.transactions ||
+    block.txs ||
+    block.verboseData?.txs ||
+    block.txIds ||
+    block.verboseData?.txIds;
 
-/**
- * Convert a Uint8Array or array of bytes to a hex string.
- * @param {Uint8Array|Array<number>} bytes - The bytes to convert.
- * @returns {string} Hex string.
- */
-export function bytesToHex(bytes) {
-  return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
+  const txCount =
+    explicitTxCount ??
+    (Array.isArray(txCollection) ? txCollection.length : undefined);
 
-/**
- * Convert a hex string to a Uint8Array of bytes.
- * @param {string} hex - The hex string to convert.
- * @returns {Uint8Array} Byte array.
- */
-export function hexToBytes(hex) {
-  if (hex.startsWith("0x")) hex = hex.slice(2);
-  if (hex.length !== 64 && hex.length !== 66) {
-    throw new Error(
-      "Key must be 32 bytes (64 hex chars) or compressed secp256k1 public key (66 hex chars)",
-    );
-  }
-  const arr = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < arr.length; i++) {
-    arr[i] = parseInt(hex.substr(i * 2, 2), 16);
-  }
-  return arr;
-}
-
-/**
- * Convert a hex string to a UTF-8 string.
- * @param {string} hex
- * @returns {string}
- */
-export function hexToUtf8(hex) {
-  if (typeof hex !== "string" || hex.length === 0) return "";
-  if (hex.length % 2 !== 0) throw new Error("Invalid hex string length");
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < hex.length; i += 2) {
-    bytes[i / 2] = parseInt(hex.substring(i, i + 2), 16);
-  }
-  return new TextDecoder().decode(bytes);
+  return {
+    ...block,
+    hash,
+    header: {
+      ...header,
+      hash: header.hash || hash,
+      transactionCount: header.transactionCount ?? explicitTxCount,
+      txCount: header.txCount ?? explicitTxCount,
+    },
+    txCount,
+    transactions: Array.isArray(txCollection)
+      ? txCollection
+      : block.transactions,
+  };
 }
 
 /** Dehydrate a transaction object into a lightweight summary.
@@ -205,11 +197,14 @@ export function dehydrateBlock(block) {
 
 /**
  * Get the compressed public key bytes from a private key hex string.
- * @param {string} prvKeyHex - Private key as hex string.
+ * @param {string} prvKeyHex - Private key as hex string (64 hex chars = 32 bytes).
  * @returns {Uint8Array} Compressed public key bytes.
  */
 export function getPublicKeyBytes(prvKeyHex) {
   const prvKeyBytes = hexToBytes(prvKeyHex);
+  if (prvKeyBytes.length !== 32) {
+    throw new Error("Private key must be 32 bytes (64 hex chars)");
+  }
   const pubKeyBytes = secp.getPublicKey(prvKeyBytes, true); // compressed
   return pubKeyBytes;
 }
@@ -230,16 +225,20 @@ export function getPublicKeyHex(prvKeyHex) {
  * @returns {Uint8Array} Private key bytes.
  */
 export function getPrivateKeyBytes(xPrv) {
+  let bytes;
   if (xPrv instanceof XPrv) {
-    // xPrv.privateKey is a hex string
-    return hexToBytes(xPrv.privateKey);
+    bytes = hexToBytes(xPrv.privateKey);
+  } else if (typeof xPrv === "string") {
+    bytes = hexToBytes(xPrv);
+  } else {
+    throw new TypeError(
+      "getPrivateKeyBytes requires an XPrv instance or hex string",
+    );
   }
-  if (typeof xPrv === "string") {
-    return hexToBytes(xPrv);
+  if (bytes.length !== 32) {
+    throw new Error("Private key must be 32 bytes (64 hex chars)");
   }
-  throw new TypeError(
-    "getPrivateKeyBytes requires an XPrv instance or hex string",
-  );
+  return bytes;
 }
 
 /**
