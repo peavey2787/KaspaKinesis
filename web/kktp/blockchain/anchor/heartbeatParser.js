@@ -12,11 +12,9 @@
  * @module heartbeatParser
  */
 
-import {
-  ANCHOR, CODE_TO_ACTION,
-  MOVE_ACTION_CODE, decodeCoord14, movePacketSize,
-} from "../../core/constants.js";
+import { ANCHOR, CODE_TO_ACTION, MOVE_ACTION_CODE } from "../../core/constants.js";
 import { hexToBytes, bytesToHex } from "../../core/conversions.js";
+import { decodeMovePacket } from "../protocol/movePacketDecoder.js";
 
 // ─────────────────────────────────────────────────────────────
 // Public API
@@ -160,27 +158,21 @@ function _parseV4(bytes, view, codeToAction) {
   const moveCount  = bytes[off++];
 
   const moves = [];
-  for (let i = 0; i < moveCount && off + ANCHOR.MOVE_PACKET_SIZE <= bytes.length; i++) {
-    const actionLane = bytes[off++];
-    const timeDelta  = bytes[off++];
-    const vrfFragment = bytesToHex(bytes.slice(off, off + ANCHOR.VRF_FRAGMENT_BYTES));
-    off += ANCHOR.VRF_FRAGMENT_BYTES;
-    const coinsTotal = (bytes[off] << 8) | bytes[off + 1];
-    off += 2;
-
-    const actionCode = (actionLane >> 4) & 0x0f;
-    const lane       = actionLane & 0x0f;
-
+  for (let i = 0; i < moveCount; i++) {
+    const decoded = decodeMovePacket(bytes, off, 4, codeToAction);
+    if (!decoded) break;
+    const { move: m, packetSize } = decoded;
     moves.push({
-      action: codeToAction[actionCode] || `unknown_${actionCode}`,
-      actionCode,
-      lane,
-      timeDeltaMs: timeDelta * ANCHOR.TIME_DELTA_SCALE,
-      rawDelta: timeDelta,
-      vrfFragment,
-      coinsTotal,
-      value: coinsTotal,
+      action: codeToAction[m.actionCode] || `unknown_${m.actionCode}`,
+      actionCode: m.actionCode,
+      lane: m.lane,
+      timeDeltaMs: m.timeDeltaScaled * ANCHOR.TIME_DELTA_SCALE,
+      rawDelta: m.timeDeltaScaled,
+      vrfFragment: m.vrfFragment,
+      coinsTotal: m.coinsTotal ?? m.value,
+      value: m.value,
     });
+    off += packetSize;
   }
 
   const deltas = _parseDeltas(bytes, off, deltaFlags, view);
@@ -207,59 +199,39 @@ function _parseV5(bytes, view, codeToAction) {
   const moveCount  = bytes[off++];
   const movesSectionLength = (bytes[off] << 8) | bytes[off + 1]; off += 2;
 
-  const movesStart = off;
   const moves = [];
-
   for (let i = 0; i < moveCount; i++) {
-    if (off >= bytes.length) break;
-
-    const actionByte = bytes[off];
-    const actionCode = (actionByte >> 4) & 0x0f;
-    const pktSize = movePacketSize(actionCode);
-
-    if (off + pktSize > bytes.length) break;
-
-    if (actionCode === MOVE_ACTION_CODE) {
-      // ── Extended 16-byte MOVE packet ──
-      const timeDelta = bytes[off + 1];
-      const xRaw = (bytes[off + 2] << 8) | bytes[off + 3];
-      const yRaw = (bytes[off + 4] << 8) | bytes[off + 5];
-      const zRaw = (bytes[off + 6] << 8) | bytes[off + 7];
-      const vrfFragment = bytesToHex(bytes.slice(off + 8, off + 12));
-      const value = (bytes[off + 12] << 8) | bytes[off + 13];
-
+    const decoded = decodeMovePacket(bytes, off, version, codeToAction);
+    if (!decoded) break;
+    const { move: m, packetSize } = decoded;
+    if (m.x !== undefined) {
       moves.push({
-        action: codeToAction[actionCode] || "move",
-        actionCode,
-        x: decodeCoord14(xRaw),
-        y: decodeCoord14(yRaw),
-        z: decodeCoord14(zRaw),
-        xRaw, yRaw, zRaw,
-        timeDeltaMs: timeDelta * ANCHOR.TIME_DELTA_SCALE,
-        rawDelta: timeDelta,
-        vrfFragment,
-        value,
+        action: codeToAction[m.actionCode] || "move",
+        actionCode: m.actionCode,
+        x: m.x,
+        y: m.y,
+        z: m.z,
+        xRaw: m.xRaw,
+        yRaw: m.yRaw,
+        zRaw: m.zRaw,
+        timeDeltaMs: m.timeDeltaScaled * ANCHOR.TIME_DELTA_SCALE,
+        rawDelta: m.timeDeltaScaled,
+        vrfFragment: m.vrfFragment,
+        value: m.value,
       });
     } else {
-      // ── Standard 8-byte packet ──
-      const lane = actionByte & 0x0f;
-      const timeDelta = bytes[off + 1];
-      const vrfFragment = bytesToHex(bytes.slice(off + 2, off + 6));
-      const value = (bytes[off + 6] << 8) | bytes[off + 7];
-
       moves.push({
-        action: codeToAction[actionCode] || `unknown_${actionCode}`,
-        actionCode,
-        lane,
-        timeDeltaMs: timeDelta * ANCHOR.TIME_DELTA_SCALE,
-        rawDelta: timeDelta,
-        vrfFragment,
-        coinsTotal: value,
-        value,
+        action: codeToAction[m.actionCode] || `unknown_${m.actionCode}`,
+        actionCode: m.actionCode,
+        lane: m.lane,
+        timeDeltaMs: m.timeDeltaScaled * ANCHOR.TIME_DELTA_SCALE,
+        rawDelta: m.timeDeltaScaled,
+        vrfFragment: m.vrfFragment,
+        coinsTotal: m.value,
+        value: m.value,
       });
     }
-
-    off += pktSize;
+    off += packetSize;
   }
 
   const deltas = _parseDeltas(bytes, off, deltaFlags, view);

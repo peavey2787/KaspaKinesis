@@ -51,10 +51,6 @@ export class MoveVault {
   getVrfProofArchive() {
     return this._vrfProofArchive;
   }
-
-  getProcessedMoves() {
-    return this._processedMoves;
-  }
 }
 
 export default MoveVault;

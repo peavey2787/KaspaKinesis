@@ -2,8 +2,9 @@
  * anchorParser.js - Decode anchor payloads into human-readable output
  */
 
-import { ANCHOR, CODE_TO_ACTION, MOVE_ACTION_CODE, decodeCoord14, movePacketSize } from "../core/constants.js";
+import { ANCHOR, CODE_TO_ACTION } from "../core/constants.js";
 import { hexToBytes, bytesToHex, truncateHex, groupHex } from "../core/conversions.js";
+import { decodeMovePacket } from "./protocol/movePacketDecoder.js";
 
 export function parseAnchor(anchorItem) {
   return formatAnchorPayload(anchorItem);
@@ -109,45 +110,27 @@ export function parseHeartbeatPayload(bytes) {
       break;
     }
 
-    const actionByte = bytes[offset];
-    const actionCode = (actionByte >> 4) & 0x0f;
-    const pktSize = (version >= 5) ? movePacketSize(actionCode) : ANCHOR.MOVE_PACKET_SIZE;
-
-    if (offset + pktSize > bytes.length) {
-      lines.push(`move[${i}]: parseError (payload too short for ${pktSize}-byte packet)`);
+    const decoded = decodeMovePacket(bytes, offset, version, CODE_TO_ACTION);
+    if (!decoded) {
+      lines.push(`move[${i}]: parseError (payload too short for packet)`);
       break;
     }
 
-    const actionName = CODE_TO_ACTION[actionCode] ?? "unknown";
+    const { move: m, packetSize } = decoded;
+    const actionName = CODE_TO_ACTION[m.actionCode] ?? "unknown";
+    const timeDeltaMs = m.timeDeltaScaled * ANCHOR.TIME_DELTA_SCALE;
 
-    if (version >= 5 && actionCode === MOVE_ACTION_CODE) {
-      // Extended 16-byte MOVE packet
-      const timeDelta = bytes[offset + 1];
-      const xRaw = (bytes[offset + 2] << 8) | bytes[offset + 3];
-      const yRaw = (bytes[offset + 4] << 8) | bytes[offset + 5];
-      const zRaw = (bytes[offset + 6] << 8) | bytes[offset + 7];
-      const vrfFragment = bytesToHex(bytes.slice(offset + 8, offset + 12));
-      const value = (bytes[offset + 12] << 8) | bytes[offset + 13];
-      const timeDeltaMs = timeDelta * ANCHOR.TIME_DELTA_SCALE;
-      const x = decodeCoord14(xRaw);
-      const y = decodeCoord14(yRaw);
-      const z = decodeCoord14(zRaw);
+    if (m.x !== undefined) {
       lines.push(
-        `move[${i}]: actionCode=${actionCode} (${actionName}) x=${x} y=${y} z=${z} timeDeltaMs=${timeDeltaMs} vrfFragment=${vrfFragment} value=${value}`,
+        `move[${i}]: actionCode=${m.actionCode} (${actionName}) x=${m.x} y=${m.y} z=${m.z} timeDeltaMs=${timeDeltaMs} vrfFragment=${m.vrfFragment} value=${m.value}`,
       );
     } else {
-      // Standard 8-byte packet
-      const lane = actionByte & 0x0f;
-      const timeDelta = bytes[offset + 1];
-      const vrfFragment = bytesToHex(bytes.slice(offset + 2, offset + 6));
-      const value = (bytes[offset + 6] << 8) | bytes[offset + 7];
-      const timeDeltaMs = timeDelta * ANCHOR.TIME_DELTA_SCALE;
       lines.push(
-        `move[${i}]: actionCode=${actionCode} (${actionName}) lane=${lane} timeDeltaMs=${timeDeltaMs} vrfFragment=${vrfFragment} value=${value}`,
+        `move[${i}]: actionCode=${m.actionCode} (${actionName}) lane=${m.lane} timeDeltaMs=${timeDeltaMs} vrfFragment=${m.vrfFragment} value=${m.value}`,
       );
     }
 
-    offset += pktSize;
+    offset += packetSize;
   }
 
   if (deltaFlags & ANCHOR.DELTA_FLAG_BTC) {

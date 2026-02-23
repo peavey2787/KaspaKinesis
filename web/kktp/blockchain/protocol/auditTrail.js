@@ -53,7 +53,7 @@ export class AuditTrail {
       setBinaryAnchor?.(binaryAnchor);
     }
 
-    const anchorHex = this._packer.bytesToHex(binaryAnchor);
+    const anchorHex = bytesToHex(binaryAnchor);
     const decodedMoves = this._packer.decodeMovesFromBinary(binaryAnchor);
 
     const anchorChain = anchorState?.anchorChain ?? [];
@@ -72,14 +72,14 @@ export class AuditTrail {
       },
       genesisEntropy: genesisEntropy
         ? {
-            hashedSeed: this._packer.bytesToHex(genesisEntropy.hashedSeed),
-            btcBlockHashes: genesisEntropy.btcBlockHashes.map((h) => this._packer.bytesToHex(h)),
+            hashedSeed: bytesToHex(genesisEntropy.hashedSeed),
+            btcBlockHashes: genesisEntropy.btcBlockHashes.map((h) => bytesToHex(h)),
             nistPulseIndex: genesisEntropy.nistPulse?.pulseIndex,
             nistOutputHash: genesisEntropy.nistPulse?.outputHash
-              ? this._packer.bytesToHex(genesisEntropy.nistPulse.outputHash)
+              ? bytesToHex(genesisEntropy.nistPulse.outputHash)
               : null,
             nistSignature: genesisEntropy.nistPulse?.signature
-              ? this._packer.bytesToHex(genesisEntropy.nistPulse.signature)
+              ? bytesToHex(genesisEntropy.nistPulse.signature)
               : null,
             hasNistSignature: genesisEntropy.nistPulse?.signature?.some((b) => b !== 0) ?? false,
             startDaaScore: genesisEntropy.startDaaScore,
@@ -104,7 +104,7 @@ export class AuditTrail {
       },
       qrngPulses: qrngPulses.map((p) => ({
         pulseIndex: p.pulseIndex,
-        pulseFragment: this._packer.bytesToHex(p.pulseValue),
+        pulseFragment: bytesToHex(p.pulseValue),
         pulseValue: p.pulseValue,
         signature: p.signature || null,
       })),

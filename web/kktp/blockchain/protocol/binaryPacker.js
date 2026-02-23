@@ -1,22 +1,24 @@
 /**
  * binaryPacker.js - Binary anchor packing/unpacking utilities (v5 Union Protocol)
  *
- * Single source of truth for move-packet binary layout. Action code 1 (MOVE) uses
+ * Single source of truth for move-packet binary layout (encoding). Action code 1 (MOVE) uses
  * a 16-byte extended packet with X/Y/Z; all other action codes use the 8-byte
  * standard packet. AnchorStrategy and any other producer must use writeMoveToBuffer
  * or packSingleMove and must not reimplement the layout.
+ * Decoding of move packets is centralized in movePacketDecoder.js and used by
+ * heartbeatParser, decodeMovesFromBinary, and anchorParser.
  */
 
-import { bytesToHex, hexToBytes } from "../../core/conversions.js";
+import { hexToBytes } from "../../core/conversions.js";
 import {
   ANCHOR,
   ACTION_TO_CODE,
   CODE_TO_ACTION,
   MOVE_ACTION_CODE,
   encodeCoord14,
-  decodeCoord14,
   movePacketSize,
 } from "../../core/constants.js";
+import { decodeMovePacket } from "./movePacketDecoder.js";
 
 export class BinaryPacker {
   /**
@@ -26,8 +28,6 @@ export class BinaryPacker {
   constructor(options = {}) {
     this._actionToCode = options.actionMaps?.actionToCode ?? ACTION_TO_CODE;
     this._codeToAction = options.actionMaps?.codeToAction ?? CODE_TO_ACTION;
-    this._subMaps      = options.actionMaps?.subMaps ?? {};
-    this._reverseSubMaps = options.actionMaps?.reverseSubMaps ?? {};
   }
 
   /** Update action maps at runtime (e.g. when game starts with custom maps). */
@@ -35,8 +35,6 @@ export class BinaryPacker {
     if (!actionMaps) return;
     this._actionToCode   = actionMaps.actionToCode ?? this._actionToCode;
     this._codeToAction   = actionMaps.codeToAction ?? this._codeToAction;
-    this._subMaps        = actionMaps.subMaps ?? this._subMaps;
-    this._reverseSubMaps = actionMaps.reverseSubMaps ?? this._reverseSubMaps;
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -304,59 +302,43 @@ export class BinaryPacker {
     let off = movesOffset;
 
     for (let i = 0; i < moveCount; i++) {
-      if (off >= buffer.length) break;
+      const decoded = decodeMovePacket(buffer, off, version, this._codeToAction);
+      if (!decoded) break;
 
-      const actionLane = buffer[off];
-      const actionCode = (actionLane >> 4) & 0x0f;
-      const pktSize = (version >= 5) ? movePacketSize(actionCode) : ANCHOR.MOVE_PACKET_SIZE;
-
-      if (off + pktSize > buffer.length) break;
-
-      if (version >= 5 && actionCode === MOVE_ACTION_CODE) {
-        // Extended 16-byte MOVE packet
-        const timeDelta = buffer[off + 1];
-        const xRaw = (buffer[off + 2] << 8) | buffer[off + 3];
-        const yRaw = (buffer[off + 4] << 8) | buffer[off + 5];
-        const zRaw = (buffer[off + 6] << 8) | buffer[off + 7];
-        const vrfFragment = bytesToHex(buffer.slice(off + 8, off + 12));
-        const value = (buffer[off + 12] << 8) | buffer[off + 13];
-
+      const { move: m, packetSize } = decoded;
+      if (m.x !== undefined) {
         moves.push({
           index: i,
-          action: this._codeToAction[actionCode] ?? "move",
-          actionCode,
-          x: decodeCoord14(xRaw),
-          y: decodeCoord14(yRaw),
-          z: decodeCoord14(zRaw),
-          xRaw, yRaw, zRaw,
-          timeDeltaScaled: timeDelta,
-          timeDeltaMs: timeDelta * ANCHOR.TIME_DELTA_SCALE,
-          vrfFragment,
-          value,
+          action: this._codeToAction[m.actionCode] ?? "move",
+          actionCode: m.actionCode,
+          x: m.x,
+          y: m.y,
+          z: m.z,
+          xRaw: m.xRaw,
+          yRaw: m.yRaw,
+          zRaw: m.zRaw,
+          timeDeltaScaled: m.timeDeltaScaled,
+          timeDeltaMs: m.timeDeltaScaled * ANCHOR.TIME_DELTA_SCALE,
+          vrfFragment: m.vrfFragment,
+          value: m.value,
           isNopHeartbeat: false,
         });
       } else {
-        // Standard 8-byte packet
-        const lane = (actionLane & 0x0f) - 1;
-        const timeDelta = buffer[off + 1];
-        const vrfFragment = bytesToHex(buffer.slice(off + 2, off + 6));
-        const value = (buffer[off + 6] << 8) | buffer[off + 7];
-
+        const lane = (m.lane ?? 0) - 1;
         moves.push({
           index: i,
-          action: this._codeToAction[actionCode] ?? "unknown",
-          actionCode,
+          action: this._codeToAction[m.actionCode] ?? "unknown",
+          actionCode: m.actionCode,
           lane,
-          timeDeltaScaled: timeDelta,
-          timeDeltaMs: timeDelta * ANCHOR.TIME_DELTA_SCALE,
-          vrfFragment,
-          value,
-          coinsTotal: value,
-          isNopHeartbeat: actionCode === 0,
+          timeDeltaScaled: m.timeDeltaScaled,
+          timeDeltaMs: m.timeDeltaScaled * ANCHOR.TIME_DELTA_SCALE,
+          vrfFragment: m.vrfFragment,
+          value: m.value,
+          coinsTotal: m.value,
+          isNopHeartbeat: m.actionCode === 0,
         });
       }
-
-      off += pktSize;
+      off += packetSize;
     }
 
     return moves;
@@ -384,10 +366,6 @@ export class BinaryPacker {
       result[i] = bytes[i];
     }
     return result;
-  }
-
-  bytesToHex(bytes) {
-    return bytesToHex(bytes);
   }
 
   getMerkleRootBytes(root) {

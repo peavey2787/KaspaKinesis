@@ -34419,6 +34419,52 @@ var VrfManager = _VrfManager;
 
 // kktp/blockchain/protocol/binaryPacker.js
 init_constants();
+
+// kktp/blockchain/protocol/movePacketDecoder.js
+init_constants();
+function decodeMovePacket(buffer, offset, version, codeToAction) {
+  if (!buffer || offset < 0 || offset >= buffer.length) return null;
+  const actionByte = buffer[offset];
+  const actionCode = actionByte >> 4 & 15;
+  const pktSize = version >= 5 ? movePacketSize(actionCode) : ANCHOR.MOVE_PACKET_SIZE;
+  if (offset + pktSize > buffer.length) return null;
+  const timeDeltaScaled = buffer[offset + 1];
+  if (version >= 5 && actionCode === MOVE_ACTION_CODE) {
+    const xRaw = buffer[offset + 2] << 8 | buffer[offset + 3];
+    const yRaw = buffer[offset + 4] << 8 | buffer[offset + 5];
+    const zRaw = buffer[offset + 6] << 8 | buffer[offset + 7];
+    const vrfFragment2 = bytesToHex(buffer.slice(offset + 8, offset + 12));
+    const value2 = buffer[offset + 12] << 8 | buffer[offset + 13];
+    const move2 = {
+      actionCode,
+      timeDeltaScaled,
+      vrfFragment: vrfFragment2,
+      value: value2,
+      x: decodeCoord14(xRaw),
+      y: decodeCoord14(yRaw),
+      z: decodeCoord14(zRaw),
+      xRaw,
+      yRaw,
+      zRaw
+    };
+    return { move: move2, packetSize: pktSize };
+  }
+  const lane = actionByte & 15;
+  const vrfFragment = bytesToHex(buffer.slice(offset + 2, offset + 6));
+  const value = buffer[offset + 6] << 8 | buffer[offset + 7];
+  const move = {
+    actionCode,
+    lane,
+    timeDeltaScaled,
+    vrfFragment,
+    value,
+    coinsTotal: value
+  };
+  return { move, packetSize: pktSize };
+}
+__name(decodeMovePacket, "decodeMovePacket");
+
+// kktp/blockchain/protocol/binaryPacker.js
 var _BinaryPacker = class _BinaryPacker {
   /**
    * @param {Object} [options]
@@ -34427,16 +34473,12 @@ var _BinaryPacker = class _BinaryPacker {
   constructor(options = {}) {
     this._actionToCode = options.actionMaps?.actionToCode ?? ACTION_TO_CODE;
     this._codeToAction = options.actionMaps?.codeToAction ?? CODE_TO_ACTION;
-    this._subMaps = options.actionMaps?.subMaps ?? {};
-    this._reverseSubMaps = options.actionMaps?.reverseSubMaps ?? {};
   }
   /** Update action maps at runtime (e.g. when game starts with custom maps). */
   setActionMaps(actionMaps) {
     if (!actionMaps) return;
     this._actionToCode = actionMaps.actionToCode ?? this._actionToCode;
     this._codeToAction = actionMaps.codeToAction ?? this._codeToAction;
-    this._subMaps = actionMaps.subMaps ?? this._subMaps;
-    this._reverseSubMaps = actionMaps.reverseSubMaps ?? this._reverseSubMaps;
   }
   // ──────────────────────────────────────────────────────────────────────────
   // Legacy v4-compatible full-anchor packing (genesis binary format)
@@ -34634,53 +34676,42 @@ var _BinaryPacker = class _BinaryPacker {
     const moves = [];
     let off = movesOffset;
     for (let i = 0; i < moveCount; i++) {
-      if (off >= buffer.length) break;
-      const actionLane = buffer[off];
-      const actionCode = actionLane >> 4 & 15;
-      const pktSize = version >= 5 ? movePacketSize(actionCode) : ANCHOR.MOVE_PACKET_SIZE;
-      if (off + pktSize > buffer.length) break;
-      if (version >= 5 && actionCode === MOVE_ACTION_CODE) {
-        const timeDelta = buffer[off + 1];
-        const xRaw = buffer[off + 2] << 8 | buffer[off + 3];
-        const yRaw = buffer[off + 4] << 8 | buffer[off + 5];
-        const zRaw = buffer[off + 6] << 8 | buffer[off + 7];
-        const vrfFragment = bytesToHex(buffer.slice(off + 8, off + 12));
-        const value = buffer[off + 12] << 8 | buffer[off + 13];
+      const decoded = decodeMovePacket(buffer, off, version, this._codeToAction);
+      if (!decoded) break;
+      const { move: m, packetSize } = decoded;
+      if (m.x !== void 0) {
         moves.push({
           index: i,
-          action: this._codeToAction[actionCode] ?? "move",
-          actionCode,
-          x: decodeCoord14(xRaw),
-          y: decodeCoord14(yRaw),
-          z: decodeCoord14(zRaw),
-          xRaw,
-          yRaw,
-          zRaw,
-          timeDeltaScaled: timeDelta,
-          timeDeltaMs: timeDelta * ANCHOR.TIME_DELTA_SCALE,
-          vrfFragment,
-          value,
+          action: this._codeToAction[m.actionCode] ?? "move",
+          actionCode: m.actionCode,
+          x: m.x,
+          y: m.y,
+          z: m.z,
+          xRaw: m.xRaw,
+          yRaw: m.yRaw,
+          zRaw: m.zRaw,
+          timeDeltaScaled: m.timeDeltaScaled,
+          timeDeltaMs: m.timeDeltaScaled * ANCHOR.TIME_DELTA_SCALE,
+          vrfFragment: m.vrfFragment,
+          value: m.value,
           isNopHeartbeat: false
         });
       } else {
-        const lane = (actionLane & 15) - 1;
-        const timeDelta = buffer[off + 1];
-        const vrfFragment = bytesToHex(buffer.slice(off + 2, off + 6));
-        const value = buffer[off + 6] << 8 | buffer[off + 7];
+        const lane = (m.lane ?? 0) - 1;
         moves.push({
           index: i,
-          action: this._codeToAction[actionCode] ?? "unknown",
-          actionCode,
+          action: this._codeToAction[m.actionCode] ?? "unknown",
+          actionCode: m.actionCode,
           lane,
-          timeDeltaScaled: timeDelta,
-          timeDeltaMs: timeDelta * ANCHOR.TIME_DELTA_SCALE,
-          vrfFragment,
-          value,
-          coinsTotal: value,
-          isNopHeartbeat: actionCode === 0
+          timeDeltaScaled: m.timeDeltaScaled,
+          timeDeltaMs: m.timeDeltaScaled * ANCHOR.TIME_DELTA_SCALE,
+          vrfFragment: m.vrfFragment,
+          value: m.value,
+          coinsTotal: m.value,
+          isNopHeartbeat: m.actionCode === 0
         });
       }
-      off += pktSize;
+      off += packetSize;
     }
     return moves;
   }
@@ -34702,9 +34733,6 @@ var _BinaryPacker = class _BinaryPacker {
       result[i] = bytes[i];
     }
     return result;
-  }
-  bytesToHex(bytes) {
-    return bytesToHex(bytes);
   }
   getMerkleRootBytes(root2) {
     if (typeof root2 === "string" && root2.length >= 64) {
@@ -34895,9 +34923,6 @@ var _MoveVault = class _MoveVault {
   getVrfProofArchive() {
     return this._vrfProofArchive;
   }
-  getProcessedMoves() {
-    return this._processedMoves;
-  }
 };
 __name(_MoveVault, "MoveVault");
 var MoveVault = _MoveVault;
@@ -35004,25 +35029,21 @@ function _parseV4(bytes, view, codeToAction) {
   const deltaFlags = bytes[off++];
   const moveCount = bytes[off++];
   const moves = [];
-  for (let i = 0; i < moveCount && off + ANCHOR.MOVE_PACKET_SIZE <= bytes.length; i++) {
-    const actionLane = bytes[off++];
-    const timeDelta = bytes[off++];
-    const vrfFragment = bytesToHex(bytes.slice(off, off + ANCHOR.VRF_FRAGMENT_BYTES));
-    off += ANCHOR.VRF_FRAGMENT_BYTES;
-    const coinsTotal = bytes[off] << 8 | bytes[off + 1];
-    off += 2;
-    const actionCode = actionLane >> 4 & 15;
-    const lane = actionLane & 15;
+  for (let i = 0; i < moveCount; i++) {
+    const decoded = decodeMovePacket(bytes, off, 4, codeToAction);
+    if (!decoded) break;
+    const { move: m, packetSize } = decoded;
     moves.push({
-      action: codeToAction[actionCode] || `unknown_${actionCode}`,
-      actionCode,
-      lane,
-      timeDeltaMs: timeDelta * ANCHOR.TIME_DELTA_SCALE,
-      rawDelta: timeDelta,
-      vrfFragment,
-      coinsTotal,
-      value: coinsTotal
+      action: codeToAction[m.actionCode] || `unknown_${m.actionCode}`,
+      actionCode: m.actionCode,
+      lane: m.lane,
+      timeDeltaMs: m.timeDeltaScaled * ANCHOR.TIME_DELTA_SCALE,
+      rawDelta: m.timeDeltaScaled,
+      vrfFragment: m.vrfFragment,
+      coinsTotal: m.coinsTotal ?? m.value,
+      value: m.value
     });
+    off += packetSize;
   }
   const deltas = _parseDeltas(bytes, off, deltaFlags, view);
   return {
@@ -35044,52 +35065,39 @@ function _parseV5(bytes, view, codeToAction) {
   const moveCount = bytes[off++];
   const movesSectionLength = bytes[off] << 8 | bytes[off + 1];
   off += 2;
-  const movesStart = off;
   const moves = [];
   for (let i = 0; i < moveCount; i++) {
-    if (off >= bytes.length) break;
-    const actionByte = bytes[off];
-    const actionCode = actionByte >> 4 & 15;
-    const pktSize = movePacketSize(actionCode);
-    if (off + pktSize > bytes.length) break;
-    if (actionCode === MOVE_ACTION_CODE) {
-      const timeDelta = bytes[off + 1];
-      const xRaw = bytes[off + 2] << 8 | bytes[off + 3];
-      const yRaw = bytes[off + 4] << 8 | bytes[off + 5];
-      const zRaw = bytes[off + 6] << 8 | bytes[off + 7];
-      const vrfFragment = bytesToHex(bytes.slice(off + 8, off + 12));
-      const value = bytes[off + 12] << 8 | bytes[off + 13];
+    const decoded = decodeMovePacket(bytes, off, version, codeToAction);
+    if (!decoded) break;
+    const { move: m, packetSize } = decoded;
+    if (m.x !== void 0) {
       moves.push({
-        action: codeToAction[actionCode] || "move",
-        actionCode,
-        x: decodeCoord14(xRaw),
-        y: decodeCoord14(yRaw),
-        z: decodeCoord14(zRaw),
-        xRaw,
-        yRaw,
-        zRaw,
-        timeDeltaMs: timeDelta * ANCHOR.TIME_DELTA_SCALE,
-        rawDelta: timeDelta,
-        vrfFragment,
-        value
+        action: codeToAction[m.actionCode] || "move",
+        actionCode: m.actionCode,
+        x: m.x,
+        y: m.y,
+        z: m.z,
+        xRaw: m.xRaw,
+        yRaw: m.yRaw,
+        zRaw: m.zRaw,
+        timeDeltaMs: m.timeDeltaScaled * ANCHOR.TIME_DELTA_SCALE,
+        rawDelta: m.timeDeltaScaled,
+        vrfFragment: m.vrfFragment,
+        value: m.value
       });
     } else {
-      const lane = actionByte & 15;
-      const timeDelta = bytes[off + 1];
-      const vrfFragment = bytesToHex(bytes.slice(off + 2, off + 6));
-      const value = bytes[off + 6] << 8 | bytes[off + 7];
       moves.push({
-        action: codeToAction[actionCode] || `unknown_${actionCode}`,
-        actionCode,
-        lane,
-        timeDeltaMs: timeDelta * ANCHOR.TIME_DELTA_SCALE,
-        rawDelta: timeDelta,
-        vrfFragment,
-        coinsTotal: value,
-        value
+        action: codeToAction[m.actionCode] || `unknown_${m.actionCode}`,
+        actionCode: m.actionCode,
+        lane: m.lane,
+        timeDeltaMs: m.timeDeltaScaled * ANCHOR.TIME_DELTA_SCALE,
+        rawDelta: m.timeDeltaScaled,
+        vrfFragment: m.vrfFragment,
+        coinsTotal: m.value,
+        value: m.value
       });
     }
-    off += pktSize;
+    off += packetSize;
   }
   const deltas = _parseDeltas(bytes, off, deltaFlags, view);
   return {
@@ -35164,7 +35172,7 @@ var _AuditTrail = class _AuditTrail {
       });
       setBinaryAnchor?.(binaryAnchor);
     }
-    const anchorHex = this._packer.bytesToHex(binaryAnchor);
+    const anchorHex = bytesToHex(binaryAnchor);
     const decodedMoves = this._packer.decodeMovesFromBinary(binaryAnchor);
     const anchorChain = anchorState?.anchorChain ?? [];
     const genesisEntropy = anchorState?.genesisEntropy ?? null;
@@ -35180,11 +35188,11 @@ var _AuditTrail = class _AuditTrail {
         chainLength: anchorChain.length
       },
       genesisEntropy: genesisEntropy ? {
-        hashedSeed: this._packer.bytesToHex(genesisEntropy.hashedSeed),
-        btcBlockHashes: genesisEntropy.btcBlockHashes.map((h) => this._packer.bytesToHex(h)),
+        hashedSeed: bytesToHex(genesisEntropy.hashedSeed),
+        btcBlockHashes: genesisEntropy.btcBlockHashes.map((h) => bytesToHex(h)),
         nistPulseIndex: genesisEntropy.nistPulse?.pulseIndex,
-        nistOutputHash: genesisEntropy.nistPulse?.outputHash ? this._packer.bytesToHex(genesisEntropy.nistPulse.outputHash) : null,
-        nistSignature: genesisEntropy.nistPulse?.signature ? this._packer.bytesToHex(genesisEntropy.nistPulse.signature) : null,
+        nistOutputHash: genesisEntropy.nistPulse?.outputHash ? bytesToHex(genesisEntropy.nistPulse.outputHash) : null,
+        nistSignature: genesisEntropy.nistPulse?.signature ? bytesToHex(genesisEntropy.nistPulse.signature) : null,
         hasNistSignature: genesisEntropy.nistPulse?.signature?.some((b) => b !== 0) ?? false,
         startDaaScore: genesisEntropy.startDaaScore,
         endDaaScore: genesisEntropy.endDaaScore,
@@ -35207,7 +35215,7 @@ var _AuditTrail = class _AuditTrail {
       },
       qrngPulses: qrngPulses.map((p) => ({
         pulseIndex: p.pulseIndex,
-        pulseFragment: this._packer.bytesToHex(p.pulseValue),
+        pulseFragment: bytesToHex(p.pulseValue),
         pulseValue: p.pulseValue,
         signature: p.signature || null
       })),
@@ -38283,39 +38291,24 @@ function parseHeartbeatPayload(bytes) {
       lines.push(`move[${i}]: parseError (payload too short)`);
       break;
     }
-    const actionByte = bytes[offset];
-    const actionCode = actionByte >> 4 & 15;
-    const pktSize = version >= 5 ? movePacketSize(actionCode) : ANCHOR.MOVE_PACKET_SIZE;
-    if (offset + pktSize > bytes.length) {
-      lines.push(`move[${i}]: parseError (payload too short for ${pktSize}-byte packet)`);
+    const decoded = decodeMovePacket(bytes, offset, version, CODE_TO_ACTION);
+    if (!decoded) {
+      lines.push(`move[${i}]: parseError (payload too short for packet)`);
       break;
     }
-    const actionName = CODE_TO_ACTION[actionCode] ?? "unknown";
-    if (version >= 5 && actionCode === MOVE_ACTION_CODE) {
-      const timeDelta = bytes[offset + 1];
-      const xRaw = bytes[offset + 2] << 8 | bytes[offset + 3];
-      const yRaw = bytes[offset + 4] << 8 | bytes[offset + 5];
-      const zRaw = bytes[offset + 6] << 8 | bytes[offset + 7];
-      const vrfFragment = bytesToHex(bytes.slice(offset + 8, offset + 12));
-      const value = bytes[offset + 12] << 8 | bytes[offset + 13];
-      const timeDeltaMs = timeDelta * ANCHOR.TIME_DELTA_SCALE;
-      const x = decodeCoord14(xRaw);
-      const y = decodeCoord14(yRaw);
-      const z = decodeCoord14(zRaw);
+    const { move: m, packetSize } = decoded;
+    const actionName = CODE_TO_ACTION[m.actionCode] ?? "unknown";
+    const timeDeltaMs = m.timeDeltaScaled * ANCHOR.TIME_DELTA_SCALE;
+    if (m.x !== void 0) {
       lines.push(
-        `move[${i}]: actionCode=${actionCode} (${actionName}) x=${x} y=${y} z=${z} timeDeltaMs=${timeDeltaMs} vrfFragment=${vrfFragment} value=${value}`
+        `move[${i}]: actionCode=${m.actionCode} (${actionName}) x=${m.x} y=${m.y} z=${m.z} timeDeltaMs=${timeDeltaMs} vrfFragment=${m.vrfFragment} value=${m.value}`
       );
     } else {
-      const lane = actionByte & 15;
-      const timeDelta = bytes[offset + 1];
-      const vrfFragment = bytesToHex(bytes.slice(offset + 2, offset + 6));
-      const value = bytes[offset + 6] << 8 | bytes[offset + 7];
-      const timeDeltaMs = timeDelta * ANCHOR.TIME_DELTA_SCALE;
       lines.push(
-        `move[${i}]: actionCode=${actionCode} (${actionName}) lane=${lane} timeDeltaMs=${timeDeltaMs} vrfFragment=${vrfFragment} value=${value}`
+        `move[${i}]: actionCode=${m.actionCode} (${actionName}) lane=${m.lane} timeDeltaMs=${timeDeltaMs} vrfFragment=${m.vrfFragment} value=${m.value}`
       );
     }
-    offset += pktSize;
+    offset += packetSize;
   }
   if (deltaFlags & ANCHOR.DELTA_FLAG_BTC) {
     if (offset + ANCHOR.HEARTBEAT_DELTA_BTC_SIZE <= bytes.length) {

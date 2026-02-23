@@ -2,7 +2,7 @@
  * Unit tests for blockchain/protocol/binaryPacker.js (writeMoveToBuffer, getMovesSectionLength)
  */
 
-import { BinaryPacker } from "./binaryPacker.js";
+import { BinaryPacker } from "../protocol/binaryPacker.js";
 import { movePacketSize } from "../../core/constants.js";
 
 export async function runTests() {
@@ -98,6 +98,32 @@ export async function runTests() {
         passed = false;
         details.push(`writeMoveToBuffer loop byte ${i} mismatch`);
         break;
+      }
+    }
+
+    // 6. decodeMovesFromBinary round-trip: pack anchor with moves, decode moves back
+    const moveHistory = [
+      { action: "move", lane: 0, timestamp: 0, timeDelta: 0, vrfOutput: "ab", x: 0, y: 0, z: 0, coinsTotal: 65535 },
+      { action: "lane_change", lane: 1, timestamp: 100, timeDelta: 25, vrfOutput: "cd", subId: 1 },
+    ];
+    const binaryAnchor = packer.packAnchorToBinary({
+      gameId: "test",
+      moveHistory,
+      finalScore: 0,
+      coinsCollected: 0,
+    });
+    const decoded = packer.decodeMovesFromBinary(binaryAnchor);
+    if (decoded.length < 2) {
+      passed = false;
+      details.push(`decodeMovesFromBinary expected at least 2 moves, got ${decoded.length}`);
+    } else {
+      if (decoded[0].action !== "move" || decoded[0].x === undefined) {
+        passed = false;
+        details.push("decodeMovesFromBinary first move should be MOVE with x,y,z");
+      }
+      if (decoded[1].action !== "lane_change" || decoded[1].lane === undefined) {
+        passed = false;
+        details.push("decodeMovesFromBinary second move should be lane_change with lane");
       }
     }
   } catch (err) {

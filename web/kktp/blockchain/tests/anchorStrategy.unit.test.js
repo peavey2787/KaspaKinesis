@@ -2,7 +2,7 @@
  * Unit tests for blockchain/anchor/anchorStrategy.js (genesis retry API, heartbeat moves section)
  */
 
-import { AnchorStrategy } from "./anchorStrategy.js";
+import { AnchorStrategy } from "../anchor/anchorStrategy.js";
 import { BinaryPacker } from "../protocol/binaryPacker.js";
 import { bytesToHex } from "../../core/conversions.js";
 import { ANCHOR } from "../../core/constants.js";
