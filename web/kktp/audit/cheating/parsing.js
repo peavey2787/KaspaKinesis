@@ -3,6 +3,9 @@
  *
  * Reuses blockchain/protocol/movePacketDecoder and anchorPayloadParser
  * for move-packet and genesis/final layout (single source of truth).
+ * Defensive length checks at public entry points: heartbeat validates header and
+ * v5 header size; genesis/final delegate to anchorPayloadParser which enforces
+ * minimum payload length.
  */
 
 import { ANCHOR, CODE_TO_ACTION } from "../../core/constants.js";

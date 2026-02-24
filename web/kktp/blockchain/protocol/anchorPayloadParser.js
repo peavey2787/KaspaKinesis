@@ -3,7 +3,8 @@
  *
  * Single source for parsing genesis and final payload hex into structured data.
  * Used by AuditTrail (DAG audit) and audit/cheating/parsing.js (cheating audit).
- * No bounds checks; caller must ensure hex length is valid.
+ * Performs defensive length checks at public entry points. Returns null if hex is
+ * missing, invalid, or shorter than required size.
  */
 
 import { ANCHOR } from "../../core/constants.js";
@@ -13,6 +14,10 @@ import {
   readUint32BE,
   readBigUint64BE,
 } from "../../core/conversions.js";
+
+function need(bytes, offset, length) {
+  return offset + length <= bytes.length;
+}
 
 /**
  * Parse a genesis anchor payload (hex string).
@@ -31,25 +36,33 @@ export function parseGenesisPayloadHex(hex) {
     let off = 0;
     const version = bytes[off++];
     const anchorType = bytes[off++];
+    if (!need(bytes, off, 32)) return null;
     const gameIdHash = bytesToHex(bytes.slice(off, off + 32));
     off += 32;
+    if (!need(bytes, off, 32)) return null;
     const hashedSeed = bytesToHex(bytes.slice(off, off + 32));
     off += 32;
 
     const btcBlockHashes = [];
     for (let i = 0; i < ANCHOR.BTC_BLOCK_COUNT; i++) {
+      if (!need(bytes, off, 32)) return null;
       btcBlockHashes.push(bytesToHex(bytes.slice(off, off + 32)));
       off += 32;
     }
 
+    if (!need(bytes, off, 8)) return null;
     const startDaaScore = readBigUint64BE(bytes, off);
     off += 8;
+    if (!need(bytes, off, 8)) return null;
     const endDaaScore = readBigUint64BE(bytes, off);
     off += 8;
+    if (!need(bytes, off, 8)) return null;
     const nistPulseIndex = readBigUint64BE(bytes, off);
     off += 8;
+    if (!need(bytes, off, 64)) return null;
     const nistOutputHash = bytesToHex(bytes.slice(off, off + 64));
     off += 64;
+    if (!need(bytes, off, 512)) return null;
     const nistSignature = bytesToHex(bytes.slice(off, off + 512));
     const hasNistSignature = nistSignature !== "0".repeat(1024);
 
@@ -88,20 +101,28 @@ export function parseFinalPayloadHex(hex) {
     let off = 0;
     const version = bytes[off++];
     const anchorType = bytes[off++];
+    if (!need(bytes, off, 32)) return null;
     const merkleRoot = bytesToHex(bytes.slice(off, off + 32));
     off += 32;
+    if (!need(bytes, off, 32)) return null;
     const genesisTxId = bytesToHex(bytes.slice(off, off + 32));
     off += 32;
+    if (!need(bytes, off, 32)) return null;
     const prevTxId = bytesToHex(bytes.slice(off, off + 32));
     off += 32;
+    if (!need(bytes, off, 32)) return null;
     const resultLeafHash = bytesToHex(bytes.slice(off, off + 32));
     off += 32;
+    if (!need(bytes, off, 4)) return null;
     const finalScore = readUint32BE(bytes, off);
     off += 4;
+    if (!need(bytes, off, 4)) return null;
     const coinsCollected = readUint32BE(bytes, off);
     off += 4;
+    if (!need(bytes, off, 4)) return null;
     const raceTimeMs = readUint32BE(bytes, off);
     off += 4;
+    if (!need(bytes, off, 2)) return null;
     const outcomeCode = bytes[off++];
     const totalMoves = bytes[off++];
 

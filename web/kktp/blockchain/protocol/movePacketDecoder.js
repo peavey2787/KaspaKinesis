@@ -5,6 +5,8 @@
  * so move-packet layout (8-byte standard / 16-byte MOVE) lives in one place.
  * For version >= 5 and action code 1 (MOVE), decodes 16-byte extended packet;
  * otherwise decodes 8-byte standard packet.
+ * Performs defensive length checks: returns null if buffer is missing, offset is
+ * out of range, or buffer is too short for the packet size.
  */
 
 import { ANCHOR, MOVE_ACTION_CODE, movePacketSize, decodeCoord14 } from "../../core/constants.js";

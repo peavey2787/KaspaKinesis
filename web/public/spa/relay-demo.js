@@ -35154,6 +35154,10 @@ __name(_parseDeltas, "_parseDeltas");
 
 // kktp/blockchain/protocol/anchorPayloadParser.js
 init_constants();
+function need(bytes, offset, length) {
+  return offset + length <= bytes.length;
+}
+__name(need, "need");
 function parseGenesisPayloadHex(hex) {
   if (!hex) return null;
   try {
@@ -35162,23 +35166,31 @@ function parseGenesisPayloadHex(hex) {
     let off = 0;
     const version = bytes[off++];
     const anchorType = bytes[off++];
+    if (!need(bytes, off, 32)) return null;
     const gameIdHash = bytesToHex(bytes.slice(off, off + 32));
     off += 32;
+    if (!need(bytes, off, 32)) return null;
     const hashedSeed = bytesToHex(bytes.slice(off, off + 32));
     off += 32;
     const btcBlockHashes = [];
     for (let i = 0; i < ANCHOR.BTC_BLOCK_COUNT; i++) {
+      if (!need(bytes, off, 32)) return null;
       btcBlockHashes.push(bytesToHex(bytes.slice(off, off + 32)));
       off += 32;
     }
+    if (!need(bytes, off, 8)) return null;
     const startDaaScore = readBigUint64BE(bytes, off);
     off += 8;
+    if (!need(bytes, off, 8)) return null;
     const endDaaScore = readBigUint64BE(bytes, off);
     off += 8;
+    if (!need(bytes, off, 8)) return null;
     const nistPulseIndex = readBigUint64BE(bytes, off);
     off += 8;
+    if (!need(bytes, off, 64)) return null;
     const nistOutputHash = bytesToHex(bytes.slice(off, off + 64));
     off += 64;
+    if (!need(bytes, off, 512)) return null;
     const nistSignature = bytesToHex(bytes.slice(off, off + 512));
     const hasNistSignature = nistSignature !== "0".repeat(1024);
     return {
@@ -35207,20 +35219,28 @@ function parseFinalPayloadHex(hex) {
     let off = 0;
     const version = bytes[off++];
     const anchorType = bytes[off++];
+    if (!need(bytes, off, 32)) return null;
     const merkleRoot = bytesToHex(bytes.slice(off, off + 32));
     off += 32;
+    if (!need(bytes, off, 32)) return null;
     const genesisTxId = bytesToHex(bytes.slice(off, off + 32));
     off += 32;
+    if (!need(bytes, off, 32)) return null;
     const prevTxId = bytesToHex(bytes.slice(off, off + 32));
     off += 32;
+    if (!need(bytes, off, 32)) return null;
     const resultLeafHash = bytesToHex(bytes.slice(off, off + 32));
     off += 32;
+    if (!need(bytes, off, 4)) return null;
     const finalScore = readUint32BE(bytes, off);
     off += 4;
+    if (!need(bytes, off, 4)) return null;
     const coinsCollected = readUint32BE(bytes, off);
     off += 4;
+    if (!need(bytes, off, 4)) return null;
     const raceTimeMs = readUint32BE(bytes, off);
     off += 4;
+    if (!need(bytes, off, 2)) return null;
     const outcomeCode = bytes[off++];
     const totalMoves = bytes[off++];
     return {

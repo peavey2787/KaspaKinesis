@@ -55,6 +55,7 @@ export function bytesToHex(bytes) {
 
 /**
  * Read an unsigned 32-bit big-endian integer from bytes at offset.
+ * No bounds checks; caller must ensure offset + 4 <= bytes.length.
  * @param {Uint8Array|Array<number>} bytes
  * @param {number} offset
  * @returns {number} Unsigned 32-bit number.
@@ -71,6 +72,7 @@ export function readUint32BE(bytes, offset) {
 
 /**
  * Read an unsigned 64-bit big-endian integer from bytes at offset.
+ * No bounds checks; caller must ensure offset + 8 <= bytes.length.
  * @param {Uint8Array|Array<number>} bytes
  * @param {number} offset
  * @returns {bigint}
