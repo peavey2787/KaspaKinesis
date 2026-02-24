@@ -469,7 +469,13 @@
       if (!engine) engine = new KKGameEngine();
       if (loadingEl) loadingEl.classList.add("show");
       try {
-        await engine.init({ password, walletName, network: "testnet-10" });
+        await engine.init({
+          password,
+          walletName,
+          network: "testnet-10",
+          gameId: "kktp-lobby-test",
+          gameName: "KKTP Lobby Test",
+        });
         addressDisplay.textContent = engine.address || "--";
         document.getElementById("faucet-link").setAttribute("href", FAUCET_URL);
         setUIReady(true);
@@ -577,6 +583,8 @@
           lobbyName: "Live Test Lobby",
           maxMembers: 4,
           displayName: "Host",
+          gameId: "kktp-lobby-test",
+          gameName: "KKTP Lobby Test",
         });
         lastJoinCode = result?.joinCode ?? "";
         joinCodeDisplay.value = lastJoinCode;

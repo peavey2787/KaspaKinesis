@@ -334,6 +334,8 @@ await game.init({
   walletName: 'demo_wallet',
   network: 'testnet-10',
   onBalanceChange: (balance) => console.log('Balance:', balance),
+  gameId: 'my-game-id',
+  gameName: 'My Game Name',
 });
 
 await game.startGame({ gameId: 'match-001', playerId: 'player-1' });
@@ -476,6 +478,7 @@ console.log({ merkleRoot, moveCount, moves });</pre
               >
                 <div class="accordion-body">
                   <pre class="code-panel rounded-3 p-3 mb-3">
+game.setGameNamespace('my-game-id', 'My Game Name');
 const lobby = await game.createLobby({ name: 'Demo Lobby', maxPlayers: 8 });
 await game.sendLobbyMessage('hello lobby');
 console.log('Join code:', lobby.joinCode);</pre
@@ -829,6 +832,8 @@ await game.init({
   password: '1234',
   walletName: 'demo_wallet',
   network: 'testnet-10',
+  gameId: 'my-game-id',
+  gameName: 'My Game Name',
 });
 
 await game.startGame({ gameId: 'match-001', playerId: 'player-1' });

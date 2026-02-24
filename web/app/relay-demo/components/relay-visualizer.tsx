@@ -413,6 +413,7 @@ export function RelayVisualizer() {
           }
         },
       });
+      kkGame.setGameNamespace("relay-demo", "Relay Demo");
       setAddress(result.address.toString());
       const normalizedResult = normalizeBalance(result.balance);
       if (normalizedResult !== null) {

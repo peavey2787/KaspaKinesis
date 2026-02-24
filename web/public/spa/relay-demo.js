@@ -13706,6 +13706,23 @@ function bytesToHex(bytes) {
   return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 __name(bytesToHex, "bytesToHex");
+var FNV_OFFSET_32 = 2166136261;
+var FNV_PRIME_32 = 16777619;
+function computeGameIdTagHex(gameId) {
+  if (!gameId) return "00000000";
+  let hash = FNV_OFFSET_32;
+  for (let i = 0; i < gameId.length; i++) {
+    hash ^= gameId.charCodeAt(i);
+    hash = Math.imul(hash, FNV_PRIME_32) >>> 0;
+  }
+  const bytes = new Uint8Array(4);
+  bytes[0] = hash >>> 24 & 255;
+  bytes[1] = hash >>> 16 & 255;
+  bytes[2] = hash >>> 8 & 255;
+  bytes[3] = hash & 255;
+  return bytesToHex(bytes);
+}
+__name(computeGameIdTagHex, "computeGameIdTagHex");
 function readUint32BE(bytes, offset) {
   return (bytes[offset] << 24 | bytes[offset + 1] << 16 | bytes[offset + 2] << 8 | bytes[offset + 3]) >>> 0;
 }
@@ -35425,14 +35442,14 @@ var _AuditTrail = class _AuditTrail {
       debug,
       disablePrefixFilter
     } = options || {};
-    const { resolvedGameIdTagHex, computeGameIdTagHex } = state;
+    const { resolvedGameIdTagHex, computeGameIdTagHex: computeGameIdTagHex2 } = state;
     if (!genesisBlockHashHex) {
       throw new Error("genesisBlockHashHex is required");
     }
     if (!this._kaspaLink?.walkDagRange) {
       throw new Error("KaspaAdapter does not support walkDagRange");
     }
-    const tagHex = gameIdTagHex || resolvedGameIdTagHex || (gameId ? computeGameIdTagHex(gameId) : null);
+    const tagHex = gameIdTagHex || resolvedGameIdTagHex || (gameId ? computeGameIdTagHex2(gameId) : null);
     if (!tagHex) {
       throw new Error("gameId or gameIdTagHex is required");
     }
@@ -36709,26 +36726,12 @@ var _MoveProcessor = class _MoveProcessor extends EventEmitter {
   get gameIdTagHex() {
     return this._gameIdTagHex;
   }
-  _computeGameIdTagHex(gameId) {
-    if (!gameId) return "00000000";
-    let hash = 2166136261;
-    for (let i = 0; i < gameId.length; i++) {
-      hash ^= gameId.charCodeAt(i);
-      hash = Math.imul(hash, 16777619) >>> 0;
-    }
-    const bytes = new Uint8Array(4);
-    bytes[0] = hash >>> 24 & 255;
-    bytes[1] = hash >>> 16 & 255;
-    bytes[2] = hash >>> 8 & 255;
-    bytes[3] = hash & 255;
-    return bytesToHex(bytes);
-  }
   start(options) {
     this._gameId = options.gameId;
     this._playerId = options.playerId;
     this._opponentId = options.opponentId ?? null;
     this._lobbyId = options.lobbyId ?? null;
-    this._gameIdTagHex = this._computeGameIdTagHex(this._gameId);
+    this._gameIdTagHex = computeGameIdTagHex(this._gameId);
     this._moveSequence = 0;
     this._merkleManager.reset();
     this._opponentMerkleManager.reset();
@@ -39778,17 +39781,29 @@ function getExpectedEndMs(anchor, createdAtMs) {
   return base + uptimeSeconds * 1e3;
 }
 __name(getExpectedEndMs, "getExpectedEndMs");
-function buildAnchorPayload(anchor) {
-  return `KKTP:ANCHOR:${canonicalize(anchor)}`;
+function buildAnchorPayload(anchor, gameIdTagHex) {
+  if (!gameIdTagHex || typeof gameIdTagHex !== "string") {
+    throw new Error("buildAnchorPayload: gameIdTagHex is required");
+  }
+  const tag = gameIdTagHex.replace(/^0x/, "").toLowerCase();
+  if (!/^[0-9a-f]{8}$/.test(tag)) {
+    throw new Error("buildAnchorPayload: gameIdTagHex must be 8 hex characters");
+  }
+  return `KKTP:ANCHOR:${tag}${canonicalize(anchor)}`;
 }
 __name(buildAnchorPayload, "buildAnchorPayload");
+var ANCHOR_TAG_REGEX = /^[0-9a-fA-F]{8}$/;
 function parseKKTPPayload(rawPayload) {
   if (!rawPayload || !rawPayload.startsWith("KKTP:")) return null;
   if (rawPayload.startsWith("KKTP:ANCHOR:")) {
-    const jsonStr = rawPayload.substring("KKTP:ANCHOR:".length);
+    if (rawPayload.length < 20) return null;
+    const tag = rawPayload.substring(12, 20);
+    if (!ANCHOR_TAG_REGEX.test(tag)) return null;
+    const jsonStr = rawPayload.substring(20);
+    if (!jsonStr) return null;
     try {
       const anchor = strictParseJson(jsonStr);
-      return { type: "anchor", anchor };
+      return { type: "anchor", anchor, gameIdTagHex: tag.toLowerCase() };
     } catch {
       return null;
     }
@@ -39850,6 +39865,7 @@ function extractResumeState(session) {
     createdAt: session?.createdAt || Date.now(),
     discovery: session?.discovery || null,
     response: session?.response || null,
+    gameIdTagHex: session?.gameIdTagHex || null,
     messages: session?.messages || [],
     messageIdCounter: session?.messageIdCounter ?? 0,
     pendingMessageIds: Array.isArray(session?.pendingMessageIds) ? session.pendingMessageIds : []
@@ -40499,6 +40515,119 @@ var SessionVault = _SessionVault;
 
 // kktp/protocol/sessions/handoverEngine.js
 init_canonical();
+
+// kktp/lobby/parts/lobbyContext.js
+var log23 = Logger.create(LogModule.lobby.parts.lobbyContext);
+var LOBBY_STATES = {
+  IDLE: "IDLE",
+  HOSTING: "HOSTING",
+  JOINING: "JOINING",
+  MEMBER: "MEMBER",
+  CLOSED: "CLOSED"
+};
+var MEMBER_ROLES = {
+  HOST: "host",
+  MEMBER: "member"
+};
+var LOBBY_VERSION = 1;
+var LOBBY_DISCOVERY_PREFIX = "KKTP:ANCHOR:";
+var DEFAULT_CONFIG = {
+  maxMembers: 16,
+  keyRotationMs: 10 * 60 * 1e3,
+  // 10 minutes
+  autoAcceptJoins: true,
+  maxHistorySize: 1e3,
+  dmBufferTtlMs: 3e4,
+  dmBufferMaxPerMailbox: 5,
+  dmBufferCleanupIntervalMs: 1e4,
+  futureBufferMaxSize: 20,
+  futureBufferTtlMs: 6e4
+};
+function createDefaultCallbacks() {
+  return {
+    onMemberJoin: null,
+    onMemberLeave: null,
+    onGroupMessage: null,
+    onKeyRotation: null,
+    onLobbyClose: null,
+    onStateChange: null,
+    onJoinRequest: null
+  };
+}
+__name(createDefaultCallbacks, "createDefaultCallbacks");
+function createDefaultKeyVault() {
+  return {
+    current: null,
+    previous: null
+  };
+}
+__name(createDefaultKeyVault, "createDefaultKeyVault");
+function createLobbyContext(sessionManager, options = {}) {
+  const config = {
+    ...DEFAULT_CONFIG,
+    maxMembers: options.maxMembers ?? DEFAULT_CONFIG.maxMembers,
+    keyRotationMs: options.keyRotationMs ?? DEFAULT_CONFIG.keyRotationMs,
+    autoAcceptJoins: options.autoAcceptJoins ?? DEFAULT_CONFIG.autoAcceptJoins
+  };
+  return {
+    // Core dependencies
+    sm: sessionManager,
+    adapter: sessionManager?.adapter ?? null,
+    // State
+    state: LOBBY_STATES.IDLE,
+    lobby: null,
+    // Key management
+    keyVault: createDefaultKeyVault(),
+    // Subscriptions
+    subscriptions: /* @__PURE__ */ new Set(),
+    // Message handling
+    messageHistory: [],
+    futureMessageBuffer: [],
+    // DM buffer for race conditions
+    dmBuffer: /* @__PURE__ */ new Map(),
+    dmBufferCleanupTimer: null,
+    // Join management
+    pendingJoins: /* @__PURE__ */ new Map(),
+    joinRequestQueue: [],
+    isProcessingJoinQueue: false,
+    pendingJoin: null,
+    pendingJoinDmMailboxId: null,
+    hostDmMailboxId: null,
+    // Timers
+    keyRotationTimer: null,
+    // Configuration
+    config,
+    // Callbacks
+    callbacks: createDefaultCallbacks()
+  };
+}
+__name(createLobbyContext, "createLobbyContext");
+function resetLobbyContext(ctx) {
+  if (ctx.keyRotationTimer) {
+    clearInterval(ctx.keyRotationTimer);
+    ctx.keyRotationTimer = null;
+  }
+  if (ctx.dmBufferCleanupTimer) {
+    clearInterval(ctx.dmBufferCleanupTimer);
+    ctx.dmBufferCleanupTimer = null;
+  }
+  ctx.state = LOBBY_STATES.IDLE;
+  ctx.lobby = null;
+  ctx.keyVault = createDefaultKeyVault();
+  ctx.subscriptions.clear();
+  ctx.messageHistory = [];
+  ctx.futureMessageBuffer = [];
+  ctx.dmBuffer.clear();
+  ctx.pendingJoins.clear();
+  ctx.joinRequestQueue = [];
+  ctx.isProcessingJoinQueue = false;
+  ctx.pendingJoin = null;
+  ctx.pendingJoinDmMailboxId = null;
+  ctx.hostDmMailboxId = null;
+}
+__name(resetLobbyContext, "resetLobbyContext");
+
+// kktp/protocol/sessions/handoverEngine.js
 var _HandoverEngine = class _HandoverEngine {
   /**
    * @param {Object} options
@@ -40554,7 +40683,8 @@ var _HandoverEngine = class _HandoverEngine {
     decryptFn,
     encryptFn,
     storageKeyPrefix = "kktp_resume_",
-    meta = {}
+    meta = {},
+    gameIdTagHex: optionsGameIdTagHex
   } = {}) {
     logFn = typeof logFn === "function" ? logFn : () => {
     };
@@ -40583,8 +40713,10 @@ var _HandoverEngine = class _HandoverEngine {
       messages: resumeData.messages || [],
       peerPubSig: resumeData.remote_pub_sig || null,
       isInitiator: !!resumeData.isInitiator,
-      createdAt: resumeData.createdAt || Date.now()
+      createdAt: resumeData.createdAt || Date.now(),
+      gameIdTagHex: resumeData.gameIdTagHex || optionsGameIdTagHex || null
     });
+    const gameIdTagHex = optionsGameIdTagHex || resumeData.gameIdTagHex || null;
     const peerHandover = await this._scanForPeerHandover(
       oldMailboxId,
       scanStartHash,
@@ -40592,7 +40724,10 @@ var _HandoverEngine = class _HandoverEngine {
       logFn
     );
     if (peerHandover?.new_anchor) {
-      const { mailboxId } = await this._connectToPeer(peerHandover.new_anchor);
+      if (!gameIdTagHex || typeof gameIdTagHex !== "string" || gameIdTagHex.replace(/^0x/, "").toLowerCase().replace(/[^0-9a-f]/g, "").length !== 8) {
+        throw new Error("resumeSession: gameIdTagHex is required to connect to peer (set in options or stored in resume blob)");
+      }
+      const { mailboxId } = await this._connectToPeer(peerHandover.new_anchor, { gameIdTagHex });
       return {
         status: "pivoted",
         mailboxId,
@@ -40604,13 +40739,15 @@ var _HandoverEngine = class _HandoverEngine {
     this._vault.pendingDiscoveries.set(discovery.sid, {
       ...newCtx,
       discovery,
+      gameIdTagHex: gameIdTagHex || null,
       createdAt: Date.now()
     });
     const responseAnchor = await this._scanForResponse(
       discovery.sid,
       scanStartHash,
       maxSeconds,
-      logFn
+      logFn,
+      gameIdTagHex
     );
     if (!responseAnchor) {
       await this._sendMessage(
@@ -40688,12 +40825,17 @@ var _HandoverEngine = class _HandoverEngine {
     });
     return peerHandover;
   }
-  async _scanForResponse(discoverySid, scanStartHash, maxSeconds, logFn) {
+  async _scanForResponse(discoverySid, scanStartHash, maxSeconds, logFn, gameIdTagHex) {
     let responseAnchor = null;
+    const tag = gameIdTagHex && typeof gameIdTagHex === "string" ? gameIdTagHex.replace(/^0x/, "").toLowerCase().replace(/[^0-9a-f]/g, "") : "";
+    const sovereignPrefix = tag.length === 8 ? LOBBY_DISCOVERY_PREFIX + tag : null;
+    if (!sovereignPrefix) {
+      throw new Error("_scanForResponse: gameIdTagHex is required (8 hex characters)");
+    }
     await this._adapter.walkDagRange({
       startHash: scanStartHash,
       maxSeconds,
-      prefixes: ["KKTP:ANCHOR:"],
+      prefixes: [sovereignPrefix],
       logFn,
       onMatch: /* @__PURE__ */ __name(({ payload }) => {
         const payloadHex = payload || "";
@@ -41056,7 +41198,7 @@ __name(_SessionPersistence, "SessionPersistence");
 var SessionPersistence = _SessionPersistence;
 
 // kktp/protocol/sessions/sessionFacade.js
-var log23 = Logger.create(LogModule.protocol.sessions.sessionFacade);
+var log24 = Logger.create(LogModule.protocol.sessions.sessionFacade);
 var DEFAULT_KKTP_SEND_AMOUNT = "0.5";
 var POOL_REFILL_SIZE = 10;
 var POOL_REFILL_THRESHOLD = 3;
@@ -41164,7 +41306,7 @@ var _SessionFacade = class _SessionFacade {
       const details = err?.details;
       const fullMsg = details?.full ?? err?.cause?.message;
       const partialMsg = details?.partial;
-      log23.warn("KKTP: discovery anchor creation failed (VRF)", {
+      log24.warn("KKTP: discovery anchor creation failed (VRF)", {
         message: err?.message,
         full: fullMsg ?? "(none)",
         partial: partialMsg ?? "(none)"
@@ -41176,10 +41318,14 @@ var _SessionFacade = class _SessionFacade {
       discovery,
       createdAt: Date.now()
     });
-    log23.info(
+    log24.info(
       `KKTP: pending discovery sid=${discovery.sid?.slice(0, 8)}... pending=${this._vault.pendingDiscoveries.size}`
     );
-    const payload = buildAnchorPayload(discovery);
+    const gameIdTagHex = options.gameIdTagHex;
+    if (!gameIdTagHex || typeof gameIdTagHex !== "string" || gameIdTagHex.replace(/^0x/, "").toLowerCase().replace(/[^0-9a-f]/g, "").length !== 8) {
+      throw new Error("broadcastDiscovery: options.gameIdTagHex is required (8 hex characters)");
+    }
+    const payload = buildAnchorPayload(discovery, gameIdTagHex);
     const address = toAddress ?? await this._adapter.getAddress();
     const fromAddress = await this._adapter.getAddressWithLargestUtxo();
     const privateKeys = await this._adapter.getPrivateKeys({
@@ -41196,13 +41342,16 @@ var _SessionFacade = class _SessionFacade {
     return { discovery, payload };
   }
   async connectToPeer(discoveryAnchor, options = {}) {
-    const { amount = DEFAULT_KKTP_SEND_AMOUNT, toAddress } = options;
+    const { amount = DEFAULT_KKTP_SEND_AMOUNT, toAddress, gameIdTagHex } = options;
+    if (!gameIdTagHex || typeof gameIdTagHex !== "string" || gameIdTagHex.replace(/^0x/, "").toLowerCase().replace(/[^0-9a-f]/g, "").length !== 8) {
+      throw new Error("connectToPeer: options.gameIdTagHex is required (8 hex characters)");
+    }
     const peerPubSig = discoveryAnchor.pub_sig;
     const branch = await this._keyDeriver.prepareKeyBranch(peerPubSig, false);
     const ctx = this._vault.createContext(false, branch.keyIndex);
     ctx.baseIndex = branch.baseIndex;
     ctx.sm.kktp.prederivedKeys = branch.prederivedKeys;
-    log23.info(
+    log24.info(
       `KKTP: connectToPeer peer=${peerPubSig.slice(0, 8)}... base=${branch.baseIndex} keyIndex=${branch.keyIndex}`
     );
     const { response } = await ctx.protocol.createResponseAnchor(discoveryAnchor);
@@ -41211,6 +41360,7 @@ var _SessionFacade = class _SessionFacade {
       ...ctx,
       discovery: discoveryAnchor,
       response,
+      gameIdTagHex,
       messages: [],
       pendingMessageIds: [],
       messageIdCounter: 0,
@@ -41219,7 +41369,7 @@ var _SessionFacade = class _SessionFacade {
       createdAt: Date.now()
     });
     this._refillIdPool(mailboxId);
-    const payload = buildAnchorPayload(response);
+    const payload = buildAnchorPayload(response, gameIdTagHex);
     const address = toAddress ?? await this._adapter.getAddress();
     const fromAddress = await this._adapter.getAddressWithLargestUtxo();
     const privateKeys = await this._adapter.getPrivateKeys({
@@ -41235,7 +41385,7 @@ var _SessionFacade = class _SessionFacade {
     });
     const dmPrefix = `KKTP:${mailboxId}:`;
     this._adapter.addPrefix(dmPrefix);
-    log23.info(
+    log24.info(
       `KKTP: Subscribed to DM mailbox (responder) prefix=${dmPrefix.slice(0, 32)}...`
     );
     return { response, mailboxId, payload };
@@ -41281,7 +41431,7 @@ var _SessionFacade = class _SessionFacade {
     const parsed = parseKKTPPayload(rawPayload);
     if (!parsed) {
       if (rawPayload?.startsWith("KKTP:") && !rawPayload.startsWith("KKTP:ANCHOR:")) {
-        log23.debug("SessionFacade: KKTP payload parse failed (invalid or non-anchor)", {
+        log24.debug("SessionFacade: KKTP payload parse failed (invalid or non-anchor)", {
           prefix: rawPayload.slice(0, 40)
         });
       }
@@ -41349,7 +41499,7 @@ var _SessionFacade = class _SessionFacade {
           s.pendingMessageIds.push(id);
         }
       } catch (err) {
-        log23.warn("KKTP: ID pool refill failed", { mailboxId: mailboxId?.slice(0, 8), error: err?.message });
+        log24.warn("KKTP: ID pool refill failed", { mailboxId: mailboxId?.slice(0, 8), error: err?.message });
       } finally {
         const s = this._vault.getSession(mailboxId);
         if (s) s._isRefilling = false;
@@ -41405,19 +41555,19 @@ var _SessionFacade = class _SessionFacade {
       throw new Error("Invalid anchor signature");
     }
     if (anchor.type === "discovery") {
-      log23.info(`KKTP: discovery anchor sid=${anchor.sid?.slice(0, 8)}...`);
+      log24.info(`KKTP: discovery anchor sid=${anchor.sid?.slice(0, 8)}...`);
       return { type: "discovery", anchor };
     }
     if (anchor.type === "response") {
       const responderPubSig = anchor.pub_sig_resp;
-      log23.info(`KKTP: response anchor sid=${anchor.sid?.slice(0, 8)}...`);
-      log23.info(
+      log24.info(`KKTP: response anchor sid=${anchor.sid?.slice(0, 8)}...`);
+      log24.info(
         `KKTP: pending discoveries=${this._vault.pendingDiscoveries.size}`
       );
       const pending = this._vault.getPendingDiscovery(anchor.sid);
       if (!pending || anchor.initiator_pub_sig !== pending.discovery.pub_sig) {
         this._vault.setOrphanResponse(anchor.sid, anchor);
-        log23.info(
+        log24.info(
           `KKTP: buffered response for sid ${anchor.sid.slice(0, 8)}...`
         );
         return { type: "response_orphan", anchor };
@@ -41425,7 +41575,7 @@ var _SessionFacade = class _SessionFacade {
       const isLobbyDiscovery = pending.discovery?.meta?.lobby === true;
       const existingWithPeer = this._vault.findSessionByPeerPubSig(responderPubSig);
       if (existingWithPeer) {
-        log23.info(
+        log24.info(
           `KKTP: session already exists with peer ${responderPubSig?.slice(0, 8)}...`
         );
         return {
@@ -41439,7 +41589,7 @@ var _SessionFacade = class _SessionFacade {
         const originalPrivSig = pending.sm?.kktp?.myPrivSig;
         const originalPrederivedKeys = pending.sm?.kktp?.prederivedKeys;
         if (!originalDhPriv) {
-          log23.error(
+          log24.error(
             "KKTP: Missing DH private key in pending lobby context",
             {
               sid: anchor.sid?.slice(0, 8),
@@ -41454,7 +41604,7 @@ var _SessionFacade = class _SessionFacade {
         ctx.sm.kktp.myPrivSig = originalPrivSig;
         ctx.sm.kktp.prederivedKeys = originalPrederivedKeys;
         ctx.sm.kktp.discoveryAnchor = pending.discovery;
-        log23.info(
+        log24.info(
           `KKTP: lobby mode - cloned context for peer ${responderPubSig?.slice(0, 8)}...`,
           { keyIndex: pending.keyIndex, hasOriginalDhPriv: !!originalDhPriv }
         );
@@ -41470,6 +41620,7 @@ var _SessionFacade = class _SessionFacade {
         ...ctx,
         discovery: pending.discovery,
         response: anchor,
+        gameIdTagHex: pending.gameIdTagHex ?? null,
         messages: [],
         pendingMessageIds: [],
         messageIdCounter: 0,
@@ -41483,10 +41634,10 @@ var _SessionFacade = class _SessionFacade {
       }
       const dmPrefix = `KKTP:${mailboxId}:`;
       this._adapter.addPrefix(dmPrefix);
-      log23.info(
+      log24.info(
         `KKTP: Subscribed to DM mailbox (initiator) prefix=${dmPrefix.slice(0, 32)}...`
       );
-      log23.info(
+      log24.info(
         `KKTP: session established mailbox=${mailboxId?.slice(0, 8)}...`,
         { isLobby: isLobbyDiscovery, peer: responderPubSig?.slice(0, 8) }
       );
@@ -41522,7 +41673,7 @@ var _SessionFacade = class _SessionFacade {
   _handleIncomingMessage(mailboxId, msgObject) {
     const session = this._vault.getSession(mailboxId);
     if (!session) {
-      log23.info("SessionFacade: DM ignored (no session for mailbox)", {
+      log24.info("SessionFacade: DM ignored (no session for mailbox)", {
         mailboxId: mailboxId?.slice(0, 16)
       });
       return { type: "message_ignored", mailboxId };
@@ -41559,7 +41710,7 @@ var _SessionFacade = class _SessionFacade {
             isOutbound: false
           });
         } else {
-          log23.warn("KKTP: message ID pool empty for mailbox", { mailboxId: mailboxId?.slice(0, 8) });
+          log24.warn("KKTP: message ID pool empty for mailbox", { mailboxId: mailboxId?.slice(0, 8) });
           const pendingNonce = session._messageNonceCounter++;
           session.messages.push({
             id: null,
@@ -41580,7 +41731,7 @@ var _SessionFacade = class _SessionFacade {
       (p) => typeof p === "string" && p.includes("lobby_join_response")
     );
     if (isLobbyJoinResponse) {
-      log23.info("SessionFacade: DM delivered (lobby_join_response)", {
+      log24.info("SessionFacade: DM delivered (lobby_join_response)", {
         mailboxId: mailboxId?.slice(0, 16),
         messageCount: (plaintexts || []).length
       });
@@ -41607,7 +41758,7 @@ var _SessionFacade = class _SessionFacade {
         delete msg.pendingNonce;
         this._vault.schedulePersist(mailboxId);
       } catch (err) {
-        log23.warn("KKTP: patch pending message id failed", { mailboxId: mailboxId?.slice(0, 8), error: err?.message });
+        log24.warn("KKTP: patch pending message id failed", { mailboxId: mailboxId?.slice(0, 8), error: err?.message });
       }
     })();
   }
@@ -41705,117 +41856,6 @@ var _LobbyCodec = class _LobbyCodec {
 };
 __name(_LobbyCodec, "LobbyCodec");
 var LobbyCodec = _LobbyCodec;
-
-// kktp/lobby/parts/lobbyContext.js
-var log24 = Logger.create(LogModule.lobby.parts.lobbyContext);
-var LOBBY_STATES = {
-  IDLE: "IDLE",
-  HOSTING: "HOSTING",
-  JOINING: "JOINING",
-  MEMBER: "MEMBER",
-  CLOSED: "CLOSED"
-};
-var MEMBER_ROLES = {
-  HOST: "host",
-  MEMBER: "member"
-};
-var LOBBY_VERSION = 1;
-var LOBBY_DISCOVERY_PREFIX = "KKTP:ANCHOR:";
-var DEFAULT_CONFIG = {
-  maxMembers: 16,
-  keyRotationMs: 10 * 60 * 1e3,
-  // 10 minutes
-  autoAcceptJoins: true,
-  maxHistorySize: 1e3,
-  dmBufferTtlMs: 3e4,
-  dmBufferMaxPerMailbox: 5,
-  dmBufferCleanupIntervalMs: 1e4,
-  futureBufferMaxSize: 20,
-  futureBufferTtlMs: 6e4
-};
-function createDefaultCallbacks() {
-  return {
-    onMemberJoin: null,
-    onMemberLeave: null,
-    onGroupMessage: null,
-    onKeyRotation: null,
-    onLobbyClose: null,
-    onStateChange: null,
-    onJoinRequest: null
-  };
-}
-__name(createDefaultCallbacks, "createDefaultCallbacks");
-function createDefaultKeyVault() {
-  return {
-    current: null,
-    previous: null
-  };
-}
-__name(createDefaultKeyVault, "createDefaultKeyVault");
-function createLobbyContext(sessionManager, options = {}) {
-  const config = {
-    ...DEFAULT_CONFIG,
-    maxMembers: options.maxMembers ?? DEFAULT_CONFIG.maxMembers,
-    keyRotationMs: options.keyRotationMs ?? DEFAULT_CONFIG.keyRotationMs,
-    autoAcceptJoins: options.autoAcceptJoins ?? DEFAULT_CONFIG.autoAcceptJoins
-  };
-  return {
-    // Core dependencies
-    sm: sessionManager,
-    adapter: sessionManager?.adapter ?? null,
-    // State
-    state: LOBBY_STATES.IDLE,
-    lobby: null,
-    // Key management
-    keyVault: createDefaultKeyVault(),
-    // Subscriptions
-    subscriptions: /* @__PURE__ */ new Set(),
-    // Message handling
-    messageHistory: [],
-    futureMessageBuffer: [],
-    // DM buffer for race conditions
-    dmBuffer: /* @__PURE__ */ new Map(),
-    dmBufferCleanupTimer: null,
-    // Join management
-    pendingJoins: /* @__PURE__ */ new Map(),
-    joinRequestQueue: [],
-    isProcessingJoinQueue: false,
-    pendingJoin: null,
-    pendingJoinDmMailboxId: null,
-    hostDmMailboxId: null,
-    // Timers
-    keyRotationTimer: null,
-    // Configuration
-    config,
-    // Callbacks
-    callbacks: createDefaultCallbacks()
-  };
-}
-__name(createLobbyContext, "createLobbyContext");
-function resetLobbyContext(ctx) {
-  if (ctx.keyRotationTimer) {
-    clearInterval(ctx.keyRotationTimer);
-    ctx.keyRotationTimer = null;
-  }
-  if (ctx.dmBufferCleanupTimer) {
-    clearInterval(ctx.dmBufferCleanupTimer);
-    ctx.dmBufferCleanupTimer = null;
-  }
-  ctx.state = LOBBY_STATES.IDLE;
-  ctx.lobby = null;
-  ctx.keyVault = createDefaultKeyVault();
-  ctx.subscriptions.clear();
-  ctx.messageHistory = [];
-  ctx.futureMessageBuffer = [];
-  ctx.dmBuffer.clear();
-  ctx.pendingJoins.clear();
-  ctx.joinRequestQueue = [];
-  ctx.isProcessingJoinQueue = false;
-  ctx.pendingJoin = null;
-  ctx.pendingJoinDmMailboxId = null;
-  ctx.hostDmMailboxId = null;
-}
-__name(resetLobbyContext, "resetLobbyContext");
 
 // kktp/lobby/parts/lobbyUtils.js
 import { blake2b as blake2b4 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
@@ -43498,7 +43538,7 @@ async function resolveJoinCode(ctx, joinCode) {
       if (!parsed || parsed.type !== "anchor") return;
       const anchor = parsed.anchor;
       if (!anchor || anchor.type !== "discovery") return;
-      foundDiscovery = anchor;
+      foundDiscovery = { discovery: anchor, gameIdTagHex: parsed.gameIdTagHex };
       log33.info("Discovery anchor resolved", {
         sid: truncate(anchor.sid, 16),
         txId: truncate(matchTxId, 16)
@@ -43543,7 +43583,13 @@ async function discoverLobby(ctx, options = {}) {
       } catch {
         return;
       }
-      if (gameName && meta.game !== gameName) return;
+      if (gameName && meta.game !== gameName) {
+        log33.warn("Lobby discovery security: payload on game prefix has meta.game mismatch; possible misconfiguration or prefix injection", {
+          expected: gameName,
+          got: meta.game
+        });
+        return;
+      }
       if (!includeExpired) {
         const expectedEndMs = getExpectedEndMs(anchor, match?.timestamp);
         if (expectedEndMs && Date.now() > expectedEndMs) return;
@@ -43558,6 +43604,7 @@ async function discoverLobby(ctx, options = {}) {
         game: meta.game,
         maxMembers: meta.max_members,
         discovery: anchor,
+        gameIdTagHex: parsed.gameIdTagHex,
         meta,
         match,
         joinCode: buildJoinCode(blockHash, txId)
@@ -43775,7 +43822,14 @@ async function endDMSession(ctx, dmMailboxId, reason = "lobby_closed") {
       return false;
     }
     const endAnchor = await session.protocol.createEndAnchor(reason);
-    const payload = buildAnchorPayload(endAnchor);
+    const gameIdTagHex = session.gameIdTagHex ?? ctx.gameIdTagHex;
+    if (!gameIdTagHex || typeof gameIdTagHex !== "string" || gameIdTagHex.replace(/^0x/, "").toLowerCase().replace(/[^0-9a-f]/g, "").length !== 8) {
+      log35.warn("KKTP Lobby: session_end skipped - no valid gameIdTagHex on session or ctx", { dmMailboxId: dmMailboxId.slice(0, 16) });
+      sm.closeSession(dmMailboxId);
+      unsubscribeFromDMMailbox(ctx, dmMailboxId);
+      return false;
+    }
+    const payload = buildAnchorPayload(endAnchor, gameIdTagHex);
     const address = await adapter.getAddress();
     if (!address) {
       log35.error("KKTP Lobby: No wallet address for session_end broadcast");
@@ -43922,12 +43976,15 @@ var _LobbyManager = class _LobbyManager {
   // ─────────────────────────────────────────────────────────────
   /**
    * Host a new lobby.
-   * @param {Object} params - Lobby parameters
+   * @param {Object} params - Lobby parameters (gameIdTagHex required)
    * @returns {Promise<Object>} Lobby info including joinCode
    */
-  async hostLobby({ lobbyName, gameName, maxMembers, displayName, uptimeSeconds = 3600 }) {
+  async hostLobby({ lobbyName, gameName, maxMembers, displayName, uptimeSeconds = 3600, gameIdTagHex }) {
     if (this._ctx.state !== LOBBY_STATES.IDLE) {
       throw new Error(`Cannot host lobby in state: ${this._ctx.state}`);
+    }
+    if (!gameIdTagHex || typeof gameIdTagHex !== "string" || gameIdTagHex.replace(/^0x/, "").toLowerCase().replace(/[^0-9a-f]/g, "").length !== 8) {
+      throw new Error("hostLobby: gameIdTagHex is required (8 hex characters)");
     }
     if (!lobbyName || typeof lobbyName !== "string") {
       throw new Error("lobbyName is required and must be a string");
@@ -43936,6 +43993,7 @@ var _LobbyManager = class _LobbyManager {
       throw new Error("gameName is required and must be a string");
     }
     maxMembers = maxMembers ?? this._config.maxMembers;
+    this._ctx.gameIdTagHex = gameIdTagHex;
     this._setState(LOBBY_STATES.HOSTING);
     try {
       const meta = {
@@ -43947,15 +44005,14 @@ var _LobbyManager = class _LobbyManager {
         max_members: maxMembers
       };
       validateLobbyMeta(meta);
-      subscribePrefix(this._ctx, LOBBY_DISCOVERY_PREFIX2);
-      const result = await this.sm.broadcastDiscovery(meta);
+      const sovereignPrefix = LOBBY_DISCOVERY_PREFIX2 + gameIdTagHex.replace(/^0x/, "").toLowerCase().slice(0, 8);
+      subscribePrefix(this._ctx, sovereignPrefix);
+      const result = await this.sm.broadcastDiscovery(meta, { gameIdTagHex });
       const discovery = result?.discovery;
       if (!discovery?.sid || !discovery?.pub_sig) {
         throw new Error("Failed to broadcast discovery");
       }
       const lobbyId = discovery.sid;
-      const specificPrefix = `${LOBBY_DISCOVERY_PREFIX2}${lobbyId}`;
-      subscribePrefix(this._ctx, specificPrefix);
       const adapter = this._ctx.adapter;
       if (adapter?.startScanner) {
         try {
@@ -44141,22 +44198,25 @@ var _LobbyManager = class _LobbyManager {
         throw new Error("No discovery anchor found for join code");
       }
     }
-    if (lobbyDiscovery?.discovery && !lobbyDiscovery.sid) {
-      lobbyDiscovery = lobbyDiscovery.discovery;
+    const discoveryAnchor = lobbyDiscovery?.discovery ?? lobbyDiscovery;
+    const gameIdTagHex = lobbyDiscovery?.gameIdTagHex;
+    if (!gameIdTagHex || typeof gameIdTagHex !== "string" || gameIdTagHex.replace(/^0x/, "").toLowerCase().replace(/[^0-9a-f]/g, "").length !== 8) {
+      throw new Error("joinLobby: gameIdTagHex is required (e.g. from discoverLobby or join code resolution)");
     }
     if (this._ctx.state !== LOBBY_STATES.IDLE) {
       throw new Error(`Cannot join lobby in state: ${this._ctx.state}`);
     }
-    if (!lobbyDiscovery?.meta?.lobby) {
+    if (!discoveryAnchor?.meta?.lobby) {
       throw new Error("Discovery is not a lobby anchor");
     }
-    if (!lobbyDiscovery.sid || !lobbyDiscovery.pub_sig) {
+    if (!discoveryAnchor.sid || !discoveryAnchor.pub_sig) {
       throw new Error("Invalid lobby discovery");
     }
     displayName = displayName || "Unknown Kaspian";
     this._setState(LOBBY_STATES.JOINING);
+    this._ctx.gameIdTagHex = gameIdTagHex;
     try {
-      const connectResult = await this.sm.connectToPeer(lobbyDiscovery);
+      const connectResult = await this.sm.connectToPeer(discoveryAnchor, { gameIdTagHex });
       if (!connectResult?.mailboxId) {
         throw new Error("Failed to connect to lobby host");
       }
@@ -44169,27 +44229,27 @@ var _LobbyManager = class _LobbyManager {
       const joinRequest = {
         type: "lobby_join_request",
         version: LOBBY_VERSION2,
-        lobbyId: lobbyDiscovery.sid,
+        lobbyId: discoveryAnchor.sid,
         pubSig: myPubSig,
         displayName,
         timestamp: Date.now()
       };
       await sendWithRetry(this._ctx, dmMailboxId, JSON.stringify(joinRequest), 3);
       this._pendingJoin = {
-        lobbyDiscovery,
+        lobbyDiscovery: discoveryAnchor,
         dmMailboxId,
         myPubSig,
         displayName,
-        lobbyId: lobbyDiscovery.sid,
-        hostPubSig: lobbyDiscovery.pub_sig,
+        lobbyId: discoveryAnchor.sid,
+        hostPubSig: discoveryAnchor.pub_sig,
         sentAt: Date.now()
       };
       this._ctx.pendingJoinDmMailboxId = dmMailboxId;
       log36.info("KKTP Lobby: Join request sent", {
-        lobbyId: lobbyDiscovery.sid?.slice(0, 16),
+        lobbyId: discoveryAnchor.sid?.slice(0, 16),
         dmMailboxId: dmMailboxId?.slice(0, 16)
       });
-      return { pending: true, lobbyId: lobbyDiscovery.sid, dmMailboxId, lobbyName: lobbyDiscovery?.meta?.lobby_name ?? null };
+      return { pending: true, lobbyId: discoveryAnchor.sid, dmMailboxId, lobbyName: discoveryAnchor?.meta?.lobby_name ?? null };
     } catch (err) {
       this._setState(LOBBY_STATES.IDLE);
       this._pendingJoin = null;
@@ -44793,6 +44853,8 @@ var _KKGameEngine = class _KKGameEngine {
     this._customStatusMap = null;
     this._customEmotesMap = null;
     this._customSystemMap = null;
+    this._gameNamespaceId = null;
+    this._gameNamespaceName = null;
   }
   /**
    * Control GLOBAL logging behavior.
@@ -44915,11 +44977,15 @@ var _KKGameEngine = class _KKGameEngine {
       walletName,
       network = "testnet-10",
       rpcUrl,
-      onBalanceChange
+      onBalanceChange,
+      gameId: optionsGameId,
+      gameName: optionsGameName
     } = options;
     if (!password || !walletName) {
       throw new Error("KKGameEngine: password and walletName are required");
     }
+    if (optionsGameId != null) this._gameNamespaceId = String(optionsGameId);
+    if (optionsGameName != null) this._gameNamespaceName = String(optionsGameName);
     if (this._initPromise) {
       return this._initPromise;
     }
@@ -45610,6 +45676,17 @@ var _KKGameEngine = class _KKGameEngine {
   // MULTIPLAYER - Lobbies and messaging
   // ═══════════════════════════════════════════════════════════════
   /**
+   * Set the game namespace used for lobby discovery and creation.
+   * Required before createLobby or searchLobbies unless passed per-call or at init.
+   *
+   * @param {string} gameId - Game identifier (used to compute sovereign prefix tag)
+   * @param {string} gameName - Game name (stored in meta.game and used for validation filter)
+   */
+  setGameNamespace(gameId, gameName) {
+    this._gameNamespaceId = gameId != null ? String(gameId) : null;
+    this._gameNamespaceName = gameName != null ? String(gameName) : null;
+  }
+  /**
    * Create a multiplayer lobby.
    *
    * @param {Object} options - Lobby options
@@ -45630,16 +45707,22 @@ var _KKGameEngine = class _KKGameEngine {
     this._ensureLobby();
     return this._trackOperation((async () => {
       const lobbyName = options.lobbyName ?? options.name ?? "KKTP Lobby";
-      const gameName = options.gameName ?? options.game ?? "KKTP Game";
+      const gameName = options.gameName ?? options.game ?? this._gameNamespaceName ?? "KKTP Game";
       const maxMembers = options.maxMembers ?? options.maxPlayers ?? 2;
       const displayName = options.displayName ?? void 0;
+      const gameId = options.gameId ?? this._gameNamespaceId;
+      if (!gameId || typeof gameId !== "string") {
+        throw new Error("createLobby: gameId is required (set via setGameNamespace(gameId, gameName) or options.gameId)");
+      }
+      const gameIdTagHex = computeGameIdTagHex(gameId);
       const result = await this._withTimeout(
         this._lobby.hostLobby({
           ...options,
           lobbyName,
           gameName,
           maxMembers,
-          displayName
+          displayName,
+          gameIdTagHex
         }),
         TIMEOUTS.LOBBY_CREATE,
         "Lobby creation timed out"
@@ -45703,20 +45786,26 @@ var _KKGameEngine = class _KKGameEngine {
   }
   /**
    * Discover lobbies with a callback.
+   * Uses the game namespace (set via setGameNamespace or init) for sovereign prefix and meta.game filter.
    *
    * @param {Function} onLobby - Callback for each discovered lobby
-   * @param {string|null} [prefix] - Optional payload prefix override
    * @returns {Function} Unsubscribe function
    */
-  searchLobbies(onLobby, prefix = null) {
+  searchLobbies(onLobby) {
     this._ensureReady();
     this._ensureLobby();
+    if (!this._gameNamespaceId || typeof this._gameNamespaceId !== "string") {
+      throw new Error("searchLobbies: game namespace is required (set via setGameNamespace(gameId, gameName) or init({ gameId, gameName }))");
+    }
+    const sovereignPrefix = LOBBY_DISCOVERY_PREFIX + computeGameIdTagHex(this._gameNamespaceId);
+    const gameName = this._gameNamespaceName ?? null;
     let stopped = false;
     let controller = null;
     const start = /* @__PURE__ */ __name(async () => {
       try {
         controller = await this._lobby.discoverLobby({
-          prefix: typeof prefix === "string" && prefix.length > 0 ? prefix : void 0,
+          prefix: sovereignPrefix,
+          gameName,
           onLobby
         });
         if (stopped) {
@@ -46967,6 +47056,7 @@ function RelayVisualizer() {
           }
         }, "onBalanceChange")
       });
+      kkGame2.setGameNamespace("relay-demo", "Relay Demo");
       setAddress(result.address.toString());
       const normalizedResult = normalizeBalance(result.balance);
       if (normalizedResult !== null) {

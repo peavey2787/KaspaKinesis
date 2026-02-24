@@ -93,7 +93,8 @@ export class LobbyController extends EventEmitter {
     try {
       const result = await this._kkGameEngine.createLobby({
         lobbyName: lobbyName || 'DAG Dasher Lobby',
-        gameName: 'KaspaSurfer',
+        gameName: 'DAGDasher',
+        gameId: 'dag-dasher',
         maxMembers: clampedMaxPlayers,
         displayName: displayName || undefined,
       });

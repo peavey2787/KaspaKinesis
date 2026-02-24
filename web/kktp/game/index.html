@@ -652,6 +652,8 @@
                 walletName: filename,
                 network: networkId,
                 rpcUrl: customRpcUrl || undefined,
+                gameId: 'dag-dasher',
+                gameName: 'DAGDasher',
               });
 
               loadingHint.classList.remove("visible");
@@ -669,6 +671,8 @@
                 const result = await kkGameEngine.init({
                   password: "temp_session",
                   walletName: tempFilename,
+                  gameId: 'dag-dasher',
+                  gameName: 'DAGDasher',
                 });
                 passwordModal.hide();
                 return { result, password: "temp_session", kkGameEngine };
