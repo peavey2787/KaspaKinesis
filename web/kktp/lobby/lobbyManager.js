@@ -258,14 +258,17 @@ export class LobbyManager {
 
   /**
    * Host a new lobby.
-   * @param {Object} params - Lobby parameters
+   * @param {Object} params - Lobby parameters (gameIdTagHex required)
    * @returns {Promise<Object>} Lobby info including joinCode
    */
-  async hostLobby({ lobbyName, gameName, maxMembers, displayName, uptimeSeconds = 3600 }) {
+  async hostLobby({ lobbyName, gameName, maxMembers, displayName, uptimeSeconds = 3600, gameIdTagHex }) {
     if (this._ctx.state !== LOBBY_STATES.IDLE) {
       throw new Error(`Cannot host lobby in state: ${this._ctx.state}`);
     }
 
+    if (!gameIdTagHex || typeof gameIdTagHex !== "string" || gameIdTagHex.replace(/^0x/, "").toLowerCase().replace(/[^0-9a-f]/g, "").length !== 8) {
+      throw new Error("hostLobby: gameIdTagHex is required (8 hex characters)");
+    }
     if (!lobbyName || typeof lobbyName !== "string") {
       throw new Error("lobbyName is required and must be a string");
     }
@@ -274,6 +277,7 @@ export class LobbyManager {
     }
 
     maxMembers = maxMembers ?? this._config.maxMembers;
+    this._ctx.gameIdTagHex = gameIdTagHex;
     this._setState(LOBBY_STATES.HOSTING);
 
     try {
@@ -289,11 +293,12 @@ export class LobbyManager {
 
       validateLobbyMeta(meta);
 
-      // Subscribe to discovery prefix
-      subscribePrefix(this._ctx, LOBBY_DISCOVERY_PREFIX);
+      // Subscribe to sovereign discovery prefix (game-scoped)
+      const sovereignPrefix = LOBBY_DISCOVERY_PREFIX + gameIdTagHex.replace(/^0x/, "").toLowerCase().slice(0, 8);
+      subscribePrefix(this._ctx, sovereignPrefix);
 
-      // Broadcast discovery with lobby flag
-      const result = await this.sm.broadcastDiscovery(meta);
+      // Broadcast discovery with lobby flag (tag required)
+      const result = await this.sm.broadcastDiscovery(meta, { gameIdTagHex });
       const discovery = result?.discovery;
 
       if (!discovery?.sid || !discovery?.pub_sig) {
@@ -302,9 +307,7 @@ export class LobbyManager {
 
       const lobbyId = discovery.sid;
 
-      // Narrow subscription to our specific discovery
-      const specificPrefix = `${LOBBY_DISCOVERY_PREFIX}${lobbyId}`;
-      subscribePrefix(this._ctx, specificPrefix);
+      // Handler filters by sid/pubSig; no separate prefix for single discovery
 
       // Start scanner if available
       const adapter = this._ctx.adapter;
@@ -546,7 +549,7 @@ export class LobbyManager {
   async joinLobby(joinCodeOrDiscovery, displayName) {
     let lobbyDiscovery = joinCodeOrDiscovery;
 
-    // Resolve join code to discovery anchor
+    // Resolve join code to discovery anchor (returns { discovery, gameIdTagHex })
     if (typeof joinCodeOrDiscovery === "string") {
       lobbyDiscovery = await resolveJoinCode(this._ctx, joinCodeOrDiscovery);
       if (!lobbyDiscovery) {
@@ -554,28 +557,31 @@ export class LobbyManager {
       }
     }
 
-    // Unwrap search-result wrapper (discoverLobby returns { discovery: anchor, ... })
-    if (lobbyDiscovery?.discovery && !lobbyDiscovery.sid) {
-      lobbyDiscovery = lobbyDiscovery.discovery;
+    // Normalize: may be search result { discovery, gameIdTagHex, ... } or raw anchor
+    const discoveryAnchor = lobbyDiscovery?.discovery ?? lobbyDiscovery;
+    const gameIdTagHex = lobbyDiscovery?.gameIdTagHex;
+    if (!gameIdTagHex || typeof gameIdTagHex !== "string" || gameIdTagHex.replace(/^0x/, "").toLowerCase().replace(/[^0-9a-f]/g, "").length !== 8) {
+      throw new Error("joinLobby: gameIdTagHex is required (e.g. from discoverLobby or join code resolution)");
     }
 
     if (this._ctx.state !== LOBBY_STATES.IDLE) {
       throw new Error(`Cannot join lobby in state: ${this._ctx.state}`);
     }
 
-    if (!lobbyDiscovery?.meta?.lobby) {
+    if (!discoveryAnchor?.meta?.lobby) {
       throw new Error("Discovery is not a lobby anchor");
     }
-    if (!lobbyDiscovery.sid || !lobbyDiscovery.pub_sig) {
+    if (!discoveryAnchor.sid || !discoveryAnchor.pub_sig) {
       throw new Error("Invalid lobby discovery");
     }
 
     displayName = displayName || "Unknown Kaspian";
     this._setState(LOBBY_STATES.JOINING);
+    this._ctx.gameIdTagHex = gameIdTagHex;
 
     try {
-      // Connect to host
-      const connectResult = await this.sm.connectToPeer(lobbyDiscovery);
+      // Connect to host (gameIdTagHex required for response payload)
+      const connectResult = await this.sm.connectToPeer(discoveryAnchor, { gameIdTagHex });
       if (!connectResult?.mailboxId) {
         throw new Error("Failed to connect to lobby host");
       }
@@ -592,7 +598,7 @@ export class LobbyManager {
       const joinRequest = {
         type: "lobby_join_request",
         version: LOBBY_VERSION,
-        lobbyId: lobbyDiscovery.sid,
+        lobbyId: discoveryAnchor.sid,
         pubSig: myPubSig,
         displayName,
         timestamp: Date.now(),
@@ -602,23 +608,23 @@ export class LobbyManager {
 
       // Store pending state
       this._pendingJoin = {
-        lobbyDiscovery,
+        lobbyDiscovery: discoveryAnchor,
         dmMailboxId,
         myPubSig,
         displayName,
-        lobbyId: lobbyDiscovery.sid,
-        hostPubSig: lobbyDiscovery.pub_sig,
+        lobbyId: discoveryAnchor.sid,
+        hostPubSig: discoveryAnchor.pub_sig,
         sentAt: Date.now(),
       };
 
       this._ctx.pendingJoinDmMailboxId = dmMailboxId;
 
       log.info("KKTP Lobby: Join request sent", {
-        lobbyId: lobbyDiscovery.sid?.slice(0, 16),
+        lobbyId: discoveryAnchor.sid?.slice(0, 16),
         dmMailboxId: dmMailboxId?.slice(0, 16),
       });
 
-      return { pending: true, lobbyId: lobbyDiscovery.sid, dmMailboxId, lobbyName: lobbyDiscovery?.meta?.lobby_name ?? null };
+      return { pending: true, lobbyId: discoveryAnchor.sid, dmMailboxId, lobbyName: discoveryAnchor?.meta?.lobby_name ?? null };
     } catch (err) {
       this._setState(LOBBY_STATES.IDLE);
       this._pendingJoin = null;

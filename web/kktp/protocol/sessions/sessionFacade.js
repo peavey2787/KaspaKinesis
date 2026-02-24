@@ -179,7 +179,11 @@ export class SessionFacade {
       `KKTP: pending discovery sid=${discovery.sid?.slice(0, 8)}... pending=${this._vault.pendingDiscoveries.size}`,
     );
 
-    const payload = buildAnchorPayload(discovery);
+    const gameIdTagHex = options.gameIdTagHex;
+    if (!gameIdTagHex || typeof gameIdTagHex !== "string" || gameIdTagHex.replace(/^0x/, "").toLowerCase().replace(/[^0-9a-f]/g, "").length !== 8) {
+      throw new Error("broadcastDiscovery: options.gameIdTagHex is required (8 hex characters)");
+    }
+    const payload = buildAnchorPayload(discovery, gameIdTagHex);
     const address = toAddress ?? (await this._adapter.getAddress());
 
     const fromAddress = await this._adapter.getAddressWithLargestUtxo();
@@ -200,7 +204,11 @@ export class SessionFacade {
   }
 
   async connectToPeer(discoveryAnchor, options = {}) {
-    const { amount = DEFAULT_KKTP_SEND_AMOUNT, toAddress } = options;
+    const { amount = DEFAULT_KKTP_SEND_AMOUNT, toAddress, gameIdTagHex } = options;
+
+    if (!gameIdTagHex || typeof gameIdTagHex !== "string" || gameIdTagHex.replace(/^0x/, "").toLowerCase().replace(/[^0-9a-f]/g, "").length !== 8) {
+      throw new Error("connectToPeer: options.gameIdTagHex is required (8 hex characters)");
+    }
 
     // Prepare branch for this specific peer (responder role)
     const peerPubSig = discoveryAnchor.pub_sig;
@@ -222,6 +230,7 @@ export class SessionFacade {
       ...ctx,
       discovery: discoveryAnchor,
       response,
+      gameIdTagHex,
       messages: [],
       pendingMessageIds: [],
       messageIdCounter: 0,
@@ -231,7 +240,7 @@ export class SessionFacade {
     });
     this._refillIdPool(mailboxId);
 
-    const payload = buildAnchorPayload(response);
+    const payload = buildAnchorPayload(response, gameIdTagHex);
     const address = toAddress ?? (await this._adapter.getAddress());
 
     const fromAddress = await this._adapter.getAddressWithLargestUtxo();
@@ -555,6 +564,7 @@ export class SessionFacade {
         ...ctx,
         discovery: pending.discovery,
         response: anchor,
+        gameIdTagHex: pending.gameIdTagHex ?? null,
         messages: [],
         pendingMessageIds: [],
         messageIdCounter: 0,

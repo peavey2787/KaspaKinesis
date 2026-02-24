@@ -50,6 +50,37 @@ export function bytesToHex(bytes) {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Game identity tag (8-hex sovereign prefix)
+// ─────────────────────────────────────────────────────────────
+
+/** FNV-1a 32-bit prime (used for gameIdTagHex). */
+const FNV_OFFSET_32 = 0x811c9dc5;
+/** FNV-1a 32-bit multiplier. */
+const FNV_PRIME_32 = 0x01000193;
+
+/**
+ * Compute an 8-hex (4-byte) tag from a game ID for sovereign lobby/anchor prefixes.
+ * Same algorithm as MoveProcessor; lives in core so the engine can use it during
+ * init/lobby phase before any game-state logic is loaded.
+ * @param {string} gameId - Game identifier string.
+ * @returns {string} 8 lowercase hex chars (e.g. "a1b2c3d4").
+ */
+export function computeGameIdTagHex(gameId) {
+  if (!gameId) return "00000000";
+  let hash = FNV_OFFSET_32;
+  for (let i = 0; i < gameId.length; i++) {
+    hash ^= gameId.charCodeAt(i);
+    hash = Math.imul(hash, FNV_PRIME_32) >>> 0;
+  }
+  const bytes = new Uint8Array(4);
+  bytes[0] = (hash >>> 24) & 0xff;
+  bytes[1] = (hash >>> 16) & 0xff;
+  bytes[2] = (hash >>> 8) & 0xff;
+  bytes[3] = hash & 0xff;
+  return bytesToHex(bytes);
+}
+
+// ─────────────────────────────────────────────────────────────
 // Big-endian read helpers (no bounds checks; caller must ensure offset + size <= bytes.length)
 // ─────────────────────────────────────────────────────────────
 

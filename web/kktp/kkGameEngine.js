@@ -47,10 +47,11 @@ import { auditCheating } from "./audit/auditCheating.js";
 import { parseAnchor } from "./blockchain/anchorParser.js";
 import { SessionFacade } from "./protocol/sessions/sessionFacade.js";
 import { LobbyFacade, LOBBY_STATES } from "./lobby/lobbyFacade.js";
+import { LOBBY_DISCOVERY_PREFIX } from "./lobby/parts/lobbyContext.js";
 import { MoveEvent } from "./blockchain/moveProcessor.js";
 import { parseHeartbeatHex, enrichMoves } from "./blockchain/anchor/heartbeatParser.js";
 import { Logger, LogModule } from "./core/logger.js";
-import { hexToString } from "./core/conversions.js";
+import { hexToString, computeGameIdTagHex } from "./core/conversions.js";
 import { BLOCKCHAIN } from "./core/constants.js";
 import {
   setRandomBytesProvider,
@@ -198,6 +199,10 @@ export class KKGameEngine {
     this._customStatusMap = null;
     this._customEmotesMap = null;
     this._customSystemMap = null;
+
+    // ── Lobby namespace (game-scoped discovery prefix and meta.game filter) ──
+    this._gameNamespaceId = null;
+    this._gameNamespaceName = null;
   }
 
   /**
@@ -337,11 +342,16 @@ export class KKGameEngine {
       network = "testnet-10",
       rpcUrl,
       onBalanceChange,
+      gameId: optionsGameId,
+      gameName: optionsGameName,
     } = options;
 
     if (!password || !walletName) {
       throw new Error("KKGameEngine: password and walletName are required");
     }
+
+    if (optionsGameId != null) this._gameNamespaceId = String(optionsGameId);
+    if (optionsGameName != null) this._gameNamespaceName = String(optionsGameName);
 
     // Prevent double initialization
     if (this._initPromise) {
@@ -1202,6 +1212,18 @@ export class KKGameEngine {
   // ═══════════════════════════════════════════════════════════════
 
   /**
+   * Set the game namespace used for lobby discovery and creation.
+   * Required before createLobby or searchLobbies unless passed per-call or at init.
+   *
+   * @param {string} gameId - Game identifier (used to compute sovereign prefix tag)
+   * @param {string} gameName - Game name (stored in meta.game and used for validation filter)
+   */
+  setGameNamespace(gameId, gameName) {
+    this._gameNamespaceId = gameId != null ? String(gameId) : null;
+    this._gameNamespaceName = gameName != null ? String(gameName) : null;
+  }
+
+  /**
    * Create a multiplayer lobby.
    *
    * @param {Object} options - Lobby options
@@ -1223,9 +1245,15 @@ export class KKGameEngine {
 
     return this._trackOperation((async () => {
       const lobbyName = options.lobbyName ?? options.name ?? "KKTP Lobby";
-      const gameName = options.gameName ?? options.game ?? "KKTP Game";
+      const gameName = options.gameName ?? options.game ?? this._gameNamespaceName ?? "KKTP Game";
       const maxMembers = options.maxMembers ?? options.maxPlayers ?? 2;
       const displayName = options.displayName ?? undefined;
+
+      const gameId = options.gameId ?? this._gameNamespaceId;
+      if (!gameId || typeof gameId !== "string") {
+        throw new Error("createLobby: gameId is required (set via setGameNamespace(gameId, gameName) or options.gameId)");
+      }
+      const gameIdTagHex = computeGameIdTagHex(gameId);
 
       const result = await this._withTimeout(
         this._lobby.hostLobby({
@@ -1234,6 +1262,7 @@ export class KKGameEngine {
           gameName,
           maxMembers,
           displayName,
+          gameIdTagHex,
         }),
         TIMEOUTS.LOBBY_CREATE,
         "Lobby creation timed out"
@@ -1302,14 +1331,21 @@ export class KKGameEngine {
 
   /**
    * Discover lobbies with a callback.
+   * Uses the game namespace (set via setGameNamespace or init) for sovereign prefix and meta.game filter.
    *
    * @param {Function} onLobby - Callback for each discovered lobby
-   * @param {string|null} [prefix] - Optional payload prefix override
    * @returns {Function} Unsubscribe function
    */
-  searchLobbies(onLobby, prefix = null) {
+  searchLobbies(onLobby) {
     this._ensureReady();
     this._ensureLobby();
+
+    if (!this._gameNamespaceId || typeof this._gameNamespaceId !== "string") {
+      throw new Error("searchLobbies: game namespace is required (set via setGameNamespace(gameId, gameName) or init({ gameId, gameName }))");
+    }
+
+    const sovereignPrefix = LOBBY_DISCOVERY_PREFIX + computeGameIdTagHex(this._gameNamespaceId);
+    const gameName = this._gameNamespaceName ?? null;
 
     let stopped = false;
     let controller = null;
@@ -1317,10 +1353,8 @@ export class KKGameEngine {
     const start = async () => {
       try {
         controller = await this._lobby.discoverLobby({
-          prefix:
-            typeof prefix === "string" && prefix.length > 0
-              ? prefix
-              : undefined,
+          prefix: sovereignPrefix,
+          gameName,
           onLobby,
         });
 

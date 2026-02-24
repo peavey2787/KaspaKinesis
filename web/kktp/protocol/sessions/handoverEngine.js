@@ -9,6 +9,7 @@ import {
   applyResumeState,
   zeroOutSessionKey,
 } from "./smHelpers.js";
+import { LOBBY_DISCOVERY_PREFIX } from "../../lobby/parts/lobbyContext.js";
 
 /**
  * Handles the complex resumeSession logic with syncFrom loops.
@@ -75,6 +76,7 @@ export class HandoverEngine {
     encryptFn,
     storageKeyPrefix = "kktp_resume_",
     meta = {},
+    gameIdTagHex: optionsGameIdTagHex,
   } = {}) {
     logFn = typeof logFn === "function" ? logFn : () => {};
 
@@ -120,7 +122,10 @@ export class HandoverEngine {
       peerPubSig: resumeData.remote_pub_sig || null,
       isInitiator: !!resumeData.isInitiator,
       createdAt: resumeData.createdAt || Date.now(),
+      gameIdTagHex: resumeData.gameIdTagHex || optionsGameIdTagHex || null,
     });
+
+    const gameIdTagHex = optionsGameIdTagHex || resumeData.gameIdTagHex || null;
 
     // 4. Scan for peer handover
     const peerHandover = await this._scanForPeerHandover(
@@ -131,7 +136,10 @@ export class HandoverEngine {
     );
 
     if (peerHandover?.new_anchor) {
-      const { mailboxId } = await this._connectToPeer(peerHandover.new_anchor);
+      if (!gameIdTagHex || typeof gameIdTagHex !== "string" || gameIdTagHex.replace(/^0x/, "").toLowerCase().replace(/[^0-9a-f]/g, "").length !== 8) {
+        throw new Error("resumeSession: gameIdTagHex is required to connect to peer (set in options or stored in resume blob)");
+      }
+      const { mailboxId } = await this._connectToPeer(peerHandover.new_anchor, { gameIdTagHex });
       return {
         status: "pivoted",
         mailboxId,
@@ -146,6 +154,7 @@ export class HandoverEngine {
     this._vault.pendingDiscoveries.set(discovery.sid, {
       ...newCtx,
       discovery,
+      gameIdTagHex: gameIdTagHex || null,
       createdAt: Date.now(),
     });
 
@@ -155,6 +164,7 @@ export class HandoverEngine {
       scanStartHash,
       maxSeconds,
       logFn,
+      gameIdTagHex,
     );
 
     if (!responseAnchor) {
@@ -246,13 +256,23 @@ export class HandoverEngine {
     return peerHandover;
   }
 
-  async _scanForResponse(discoverySid, scanStartHash, maxSeconds, logFn) {
+  async _scanForResponse(discoverySid, scanStartHash, maxSeconds, logFn, gameIdTagHex) {
     let responseAnchor = null;
+
+    const tag = gameIdTagHex && typeof gameIdTagHex === "string"
+      ? gameIdTagHex.replace(/^0x/, "").toLowerCase().replace(/[^0-9a-f]/g, "")
+      : "";
+    const sovereignPrefix = tag.length === 8
+      ? LOBBY_DISCOVERY_PREFIX + tag
+      : null;
+    if (!sovereignPrefix) {
+      throw new Error("_scanForResponse: gameIdTagHex is required (8 hex characters)");
+    }
 
     await this._adapter.walkDagRange({
       startHash: scanStartHash,
       maxSeconds,
-      prefixes: ["KKTP:ANCHOR:"],
+      prefixes: [sovereignPrefix],
       logFn,
       onMatch: ({ payload }) => {
         const payloadHex = payload || "";

@@ -4,7 +4,7 @@
 
 import { EventEmitter } from "../core/eventEmitter.js";
 import { Logger, LogModule } from "../core/logger.js";
-import { bytesToHex } from "../core/conversions.js";
+import { bytesToHex, computeGameIdTagHex } from "../core/conversions.js";
 import {
   MSG_TYPE, ACTION_TO_CODE, ACTION_CODE, ANCHOR,
   MOVE_ACTION_CODE, encodeCoord14, buildActionMaps,
@@ -185,27 +185,12 @@ export class MoveProcessor extends EventEmitter {
     return this._gameIdTagHex;
   }
 
-  _computeGameIdTagHex(gameId) {
-    if (!gameId) return "00000000";
-    let hash = 0x811c9dc5;
-    for (let i = 0; i < gameId.length; i++) {
-      hash ^= gameId.charCodeAt(i);
-      hash = Math.imul(hash, 0x01000193) >>> 0;
-    }
-    const bytes = new Uint8Array(4);
-    bytes[0] = (hash >>> 24) & 0xff;
-    bytes[1] = (hash >>> 16) & 0xff;
-    bytes[2] = (hash >>> 8) & 0xff;
-    bytes[3] = hash & 0xff;
-    return bytesToHex(bytes);
-  }
-
   start(options) {
     this._gameId = options.gameId;
     this._playerId = options.playerId;
     this._opponentId = options.opponentId ?? null;
     this._lobbyId = options.lobbyId ?? null;
-    this._gameIdTagHex = this._computeGameIdTagHex(this._gameId);
+    this._gameIdTagHex = computeGameIdTagHex(this._gameId);
 
     this._moveSequence = 0;
     this._merkleManager.reset();

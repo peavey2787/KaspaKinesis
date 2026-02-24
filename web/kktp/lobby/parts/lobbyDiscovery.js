@@ -163,7 +163,7 @@ export async function resolveJoinCode(ctx, joinCode) {
       const anchor = parsed.anchor;
       if (!anchor || anchor.type !== "discovery") return;
 
-      foundDiscovery = anchor;
+      foundDiscovery = { discovery: anchor, gameIdTagHex: parsed.gameIdTagHex };
       log.info("Discovery anchor resolved", {
         sid: truncate(anchor.sid, 16),
         txId: truncate(matchTxId, 16),
@@ -231,7 +231,13 @@ export async function discoverLobby(ctx, options = {}) {
       } catch {
         return;
       }
-      if (gameName && meta.game !== gameName) return;
+      if (gameName && meta.game !== gameName) {
+        log.warn("Lobby discovery security: payload on game prefix has meta.game mismatch; possible misconfiguration or prefix injection", {
+          expected: gameName,
+          got: meta.game,
+        });
+        return;
+      }
 
       if (!includeExpired) {
         const expectedEndMs = getExpectedEndMs(anchor, match?.timestamp);
@@ -250,6 +256,7 @@ export async function discoverLobby(ctx, options = {}) {
         game: meta.game,
         maxMembers: meta.max_members,
         discovery: anchor,
+        gameIdTagHex: parsed.gameIdTagHex,
         meta,
         match,
         joinCode: buildJoinCode(blockHash, txId),

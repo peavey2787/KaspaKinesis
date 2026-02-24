@@ -49,26 +49,44 @@ export function getExpectedEndMs(anchor, createdAtMs) {
 
 /**
  * Build a KKTP anchor payload string.
- * @param {Object} anchor
- * @returns {string}
+ * Tag is required; throws if missing to prevent accidental global broadcasts.
+ * @param {Object} anchor - Canonical anchor object.
+ * @param {string} gameIdTagHex - 8 hex chars (sovereign prefix tag).
+ * @returns {string} "KKTP:ANCHOR:" + tag + JSON.
+ * @throws {Error} If gameIdTagHex is missing or not 8 hex chars.
  */
-export function buildAnchorPayload(anchor) {
-  return `KKTP:ANCHOR:${canonicalize(anchor)}`;
+export function buildAnchorPayload(anchor, gameIdTagHex) {
+  if (!gameIdTagHex || typeof gameIdTagHex !== "string") {
+    throw new Error("buildAnchorPayload: gameIdTagHex is required");
+  }
+  const tag = gameIdTagHex.replace(/^0x/, "").toLowerCase();
+  if (!/^[0-9a-f]{8}$/.test(tag)) {
+    throw new Error("buildAnchorPayload: gameIdTagHex must be 8 hex characters");
+  }
+  return `KKTP:ANCHOR:${tag}${canonicalize(anchor)}`;
 }
+
+/** Strict 8-hex tag regex for KKTP:ANCHOR: payloads. */
+const ANCHOR_TAG_REGEX = /^[0-9a-fA-F]{8}$/;
 
 /**
  * Parse a raw KKTP payload string.
+ * For KKTP:ANCHOR: the tag at index 12-20 is mandatory; invalid or legacy payloads are discarded.
  * @param {string} rawPayload
- * @returns {{ type: string, anchor?: Object, mailboxId?: string, message?: Object }|null}
+ * @returns {{ type: string, anchor?: Object, gameIdTagHex?: string, mailboxId?: string, message?: Object }|null}
  */
 export function parseKKTPPayload(rawPayload) {
   if (!rawPayload || !rawPayload.startsWith("KKTP:")) return null;
 
   if (rawPayload.startsWith("KKTP:ANCHOR:")) {
-    const jsonStr = rawPayload.substring("KKTP:ANCHOR:".length);
+    if (rawPayload.length < 20) return null;
+    const tag = rawPayload.substring(12, 20);
+    if (!ANCHOR_TAG_REGEX.test(tag)) return null;
+    const jsonStr = rawPayload.substring(20);
+    if (!jsonStr) return null;
     try {
       const anchor = strictParseJson(jsonStr);
-      return { type: "anchor", anchor };
+      return { type: "anchor", anchor, gameIdTagHex: tag.toLowerCase() };
     } catch {
       return null;
     }
@@ -147,6 +165,7 @@ export function extractResumeState(session) {
     createdAt: session?.createdAt || Date.now(),
     discovery: session?.discovery || null,
     response: session?.response || null,
+    gameIdTagHex: session?.gameIdTagHex || null,
     messages: session?.messages || [],
     messageIdCounter: session?.messageIdCounter ?? 0,
     pendingMessageIds: Array.isArray(session?.pendingMessageIds) ? session.pendingMessageIds : [],

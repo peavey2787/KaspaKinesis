@@ -61,7 +61,14 @@ export async function endDMSession(ctx, dmMailboxId, reason = "lobby_closed") {
     }
 
     const endAnchor = await session.protocol.createEndAnchor(reason);
-    const payload = buildAnchorPayload(endAnchor);
+    const gameIdTagHex = session.gameIdTagHex ?? ctx.gameIdTagHex;
+    if (!gameIdTagHex || typeof gameIdTagHex !== "string" || gameIdTagHex.replace(/^0x/, "").toLowerCase().replace(/[^0-9a-f]/g, "").length !== 8) {
+      log.warn("KKTP Lobby: session_end skipped - no valid gameIdTagHex on session or ctx", { dmMailboxId: dmMailboxId.slice(0, 16) });
+      sm.closeSession(dmMailboxId);
+      unsubscribeFromDMMailbox(ctx, dmMailboxId);
+      return false;
+    }
+    const payload = buildAnchorPayload(endAnchor, gameIdTagHex);
 
     // Step 3: Broadcast the session_end to the ledger
     const address = await adapter.getAddress();
