@@ -208,7 +208,7 @@ export class MoveProcessor extends EventEmitter {
       gameId: this._gameId,
       gameIdTagHex: this._gameIdTagHex,
     });
-    this._anchorStrategy.start();
+    this._anchorStrategy.start(options);
 
     this._genesisPending = true;
 

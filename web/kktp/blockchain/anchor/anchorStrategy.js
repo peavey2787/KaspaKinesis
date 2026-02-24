@@ -61,8 +61,9 @@ export class AnchorStrategy {
     this._gameIdTagHex = gameIdTagHex ?? null;
   }
 
-  start() {
+  start(options = {}) {
     this._isActive = true;
+    this._autoHeartbeat = options.autoHeartbeat !== false;
     this._heartbeatDisabled = true;
     this._kaspaLink?.setHeartbeatAnchorsEnabled?.(true);
 
@@ -142,7 +143,7 @@ export class AnchorStrategy {
     if (this._genesisTxId) {
       log.warn("Genesis anchor already sent", { txId: this._genesisTxId });
       this._lastGenesisOptions = null;
-      if (this._isActive && this._heartbeatDisabled) {
+      if (this._autoHeartbeat && this._isActive && this._heartbeatDisabled) {
         this._heartbeatDisabled = false;
         this._startHeartbeatTimer();
       }
@@ -363,7 +364,7 @@ export class AnchorStrategy {
             // Notify pool of successful TX for refresh
             this._wallet?.notifyTxResult?.(true);
 
-            if (this._isActive) {
+            if (this._autoHeartbeat && this._isActive) {
               this._heartbeatDisabled = false;
               this._startHeartbeatTimer();
             }

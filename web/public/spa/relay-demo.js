@@ -35873,8 +35873,9 @@ var _AnchorStrategy = class _AnchorStrategy {
     this._gameId = gameId ?? null;
     this._gameIdTagHex = gameIdTagHex ?? null;
   }
-  start() {
+  start(options = {}) {
     this._isActive = true;
+    this._autoHeartbeat = options.autoHeartbeat !== false;
     this._heartbeatDisabled = true;
     this._kaspaLink?.setHeartbeatAnchorsEnabled?.(true);
     this._lastAnchorTime = Date.now();
@@ -35938,7 +35939,7 @@ var _AnchorStrategy = class _AnchorStrategy {
     if (this._genesisTxId) {
       log19.warn("Genesis anchor already sent", { txId: this._genesisTxId });
       this._lastGenesisOptions = null;
-      if (this._isActive && this._heartbeatDisabled) {
+      if (this._autoHeartbeat && this._isActive && this._heartbeatDisabled) {
         this._heartbeatDisabled = false;
         this._startHeartbeatTimer();
       }
@@ -36107,7 +36108,7 @@ var _AnchorStrategy = class _AnchorStrategy {
               nistPulseIndex: nistPulse.pulseIndex
             });
             this._wallet?.notifyTxResult?.(true);
-            if (this._isActive) {
+            if (this._autoHeartbeat && this._isActive) {
               this._heartbeatDisabled = false;
               this._startHeartbeatTimer();
             }
@@ -36747,7 +36748,7 @@ var _MoveProcessor = class _MoveProcessor extends EventEmitter {
       gameId: this._gameId,
       gameIdTagHex: this._gameIdTagHex
     });
-    this._anchorStrategy.start();
+    this._anchorStrategy.start(options);
     this._genesisPending = true;
     this._genesisHandler = ({ txId }) => {
       this._genesisPending = false;
@@ -45103,6 +45104,7 @@ var _KKGameEngine = class _KKGameEngine {
    * @param {string} [options.opponentId] - Opponent ID for multiplayer (optional)
    * @param {number} [options.delay] - Seconds to offset start DAA score into the future
    * @param {number} [options.gameLength] - Expected game duration in seconds
+   * @param {boolean} [options.autoHeartbeat=true] - If false, the automatic heartbeat timer is not started; use anchorHeartbeatNow() to send heartbeats manually.
    * @returns {Promise<{gameId: string, playerId: string, genesisAnchor: Object}>}
    *
    * @example
@@ -45117,6 +45119,7 @@ var _KKGameEngine = class _KKGameEngine {
       const gameId = options.gameId ?? `game-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const playerId = options.playerId ?? `player-${Math.random().toString(36).slice(2, 10)}`;
       const opponentId = options.opponentId ?? null;
+      const autoHeartbeat = options.autoHeartbeat !== false;
       const delaySeconds = Number.isFinite(options.delay) ? Math.max(0, options.delay) : 0;
       const gameLengthSeconds = Number.isFinite(options.gameLength) ? Math.max(0, options.gameLength) : 0;
       this._gameId = gameId;
@@ -45146,7 +45149,8 @@ var _KKGameEngine = class _KKGameEngine {
       this._anchor.startGame({
         gameId,
         playerId,
-        opponentId
+        opponentId,
+        autoHeartbeat
       });
       this._subscribeAnchorPrefixes();
       let latestBlock = null;

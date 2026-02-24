@@ -505,6 +505,7 @@ export class KKGameEngine {
    * @param {string} [options.opponentId] - Opponent ID for multiplayer (optional)
    * @param {number} [options.delay] - Seconds to offset start DAA score into the future
    * @param {number} [options.gameLength] - Expected game duration in seconds
+   * @param {boolean} [options.autoHeartbeat=true] - If false, the automatic heartbeat timer is not started; use anchorHeartbeatNow() to send heartbeats manually.
    * @returns {Promise<{gameId: string, playerId: string, genesisAnchor: Object}>}
    *
    * @example
@@ -523,6 +524,7 @@ export class KKGameEngine {
       const playerId =
         options.playerId ?? `player-${Math.random().toString(36).slice(2, 10)}`;
       const opponentId = options.opponentId ?? null;
+      const autoHeartbeat = options.autoHeartbeat !== false;
       const delaySeconds = Number.isFinite(options.delay)
         ? Math.max(0, options.delay)
         : 0;
@@ -564,6 +566,7 @@ export class KKGameEngine {
         gameId,
         playerId,
         opponentId,
+        autoHeartbeat,
       });
 
       this._subscribeAnchorPrefixes();
