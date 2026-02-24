@@ -44997,7 +44997,10 @@ var _KKGameEngine = class _KKGameEngine {
         );
         setRandomBytesProvider(this._adapter.getRandomBytes.bind(this._adapter));
         await refillRandomBuffer();
-        await this.prepareUtxoPool();
+        const poolResult = await this._anchor.ensureUtxoPoolReady();
+        if (poolResult?.success) {
+          this._emit(GameEvent.GAME_READY, { poolStatus: poolResult.poolStatus });
+        }
         this._state = GameState.READY;
         this._emit(GameEvent.INITIALIZED, {
           address: this._address,
@@ -45044,121 +45047,123 @@ var _KKGameEngine = class _KKGameEngine {
    */
   async startGame(options = {}) {
     this._ensureReady();
-    const gameId = options.gameId ?? `game-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const playerId = options.playerId ?? `player-${Math.random().toString(36).slice(2, 10)}`;
-    const opponentId = options.opponentId ?? null;
-    const delaySeconds = Number.isFinite(options.delay) ? Math.max(0, options.delay) : 0;
-    const gameLengthSeconds = Number.isFinite(options.gameLength) ? Math.max(0, options.gameLength) : 0;
-    this._gameId = gameId;
-    this._playerId = playerId;
-    this._genesisBlockHashHex = null;
-    this._cachedAuditData = null;
-    if (options.customActionMap) this._customActionMap = options.customActionMap;
-    if (options.customAbilitiesMap) this._customAbilitiesMap = options.customAbilitiesMap;
-    if (options.customActionsMap) this._customActionsMap = options.customActionsMap;
-    if (options.customItemsMap) this._customItemsMap = options.customItemsMap;
-    if (options.customStatusMap) this._customStatusMap = options.customStatusMap;
-    if (options.customEmotesMap) this._customEmotesMap = options.customEmotesMap;
-    if (options.customSystemMap) this._customSystemMap = options.customSystemMap;
-    if (options.customActionMap || options.customAbilitiesMap || options.customActionsMap) {
-      const { buildActionMaps: buildActionMaps2 } = await Promise.resolve().then(() => (init_constants(), constants_exports));
-      const maps = buildActionMaps2({
-        actionMap: this._customActionMap,
-        abilitiesMap: this._customAbilitiesMap,
-        actionsMap: this._customActionsMap,
-        itemsMap: this._customItemsMap,
-        statusMap: this._customStatusMap,
-        emotesMap: this._customEmotesMap,
-        systemMap: this._customSystemMap
+    return this._trackOperation((async () => {
+      const gameId = options.gameId ?? `game-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const playerId = options.playerId ?? `player-${Math.random().toString(36).slice(2, 10)}`;
+      const opponentId = options.opponentId ?? null;
+      const delaySeconds = Number.isFinite(options.delay) ? Math.max(0, options.delay) : 0;
+      const gameLengthSeconds = Number.isFinite(options.gameLength) ? Math.max(0, options.gameLength) : 0;
+      this._gameId = gameId;
+      this._playerId = playerId;
+      this._genesisBlockHashHex = null;
+      this._cachedAuditData = null;
+      if (options.customActionMap) this._customActionMap = options.customActionMap;
+      if (options.customAbilitiesMap) this._customAbilitiesMap = options.customAbilitiesMap;
+      if (options.customActionsMap) this._customActionsMap = options.customActionsMap;
+      if (options.customItemsMap) this._customItemsMap = options.customItemsMap;
+      if (options.customStatusMap) this._customStatusMap = options.customStatusMap;
+      if (options.customEmotesMap) this._customEmotesMap = options.customEmotesMap;
+      if (options.customSystemMap) this._customSystemMap = options.customSystemMap;
+      if (options.customActionMap || options.customAbilitiesMap || options.customActionsMap) {
+        const { buildActionMaps: buildActionMaps2 } = await Promise.resolve().then(() => (init_constants(), constants_exports));
+        const maps = buildActionMaps2({
+          actionMap: this._customActionMap,
+          abilitiesMap: this._customAbilitiesMap,
+          actionsMap: this._customActionsMap,
+          itemsMap: this._customItemsMap,
+          statusMap: this._customStatusMap,
+          emotesMap: this._customEmotesMap,
+          systemMap: this._customSystemMap
+        });
+        this._anchor?.processor?._packer?.setActionMaps?.(maps);
+      }
+      this._anchor.startGame({
+        gameId,
+        playerId,
+        opponentId
       });
-      this._anchor?.processor?._packer?.setActionMaps?.(maps);
-    }
-    this._anchor.startGame({
-      gameId,
-      playerId,
-      opponentId
-    });
-    this._subscribeAnchorPrefixes();
-    let latestBlock = null;
-    try {
-      const blocks = await this._withTimeout(
-        this._adapter.getKaspaBlocks(1),
-        TIMEOUTS.BLOCK_FETCH,
-        "Block fetch timed out"
-      );
-      latestBlock = blocks?.[0] ?? null;
-      const blockHash = latestBlock?.hash ?? null;
-      this._genesisBlockHashHex = typeof blockHash === "string" ? blockHash : null;
-    } catch (e) {
-      throw new Error(
-        `KKGameEngine: Failed to fetch latest Kaspa block for DAA bounds (${e?.message ?? e})`
-      );
-    }
-    const baseDaaScore = Number(latestBlock?.daaScore ?? 0);
-    if (!Number.isFinite(baseDaaScore) || baseDaaScore <= 0) {
-      throw new Error(
-        "KKGameEngine: Missing DAA score from latest Kaspa block"
-      );
-    }
-    const startDaaScore = Math.floor(baseDaaScore + delaySeconds * 10);
-    const endDaaScore = Math.floor(startDaaScore + gameLengthSeconds * 10);
-    let prefetchedQrng = null;
-    try {
-      prefetchedQrng = await this._withTimeout(
-        this._adapter.getQRNG("nist", 32),
-        TIMEOUTS.QRNG,
-        "QRNG fetch timed out"
-      );
-    } catch (e) {
-      throw new Error(
-        `KKGameEngine: Failed to fetch NIST QRNG (${e?.message ?? e})`
-      );
-    }
-    if (!prefetchedQrng || !Number.isFinite(prefetchedQrng.pulseIndex)) {
-      throw new Error("KKGameEngine: Missing NIST pulse data");
-    }
-    try {
-      await this._anchor.prepareForGame();
-    } catch (e) {
-      log37.warn(
-        "KKGameEngine: Could not prepare UTXOs (may have low funds)",
-        e.message
-      );
-    }
-    let genesisResult = null;
-    try {
-      genesisResult = await this._anchor.anchorGenesisSeed({
+      this._subscribeAnchorPrefixes();
+      let latestBlock = null;
+      try {
+        const blocks = await this._withTimeout(
+          this._adapter.getKaspaBlocks(1),
+          TIMEOUTS.BLOCK_FETCH,
+          "Block fetch timed out"
+        );
+        latestBlock = blocks?.[0] ?? null;
+        const blockHash = latestBlock?.hash ?? null;
+        this._genesisBlockHashHex = typeof blockHash === "string" ? blockHash : null;
+      } catch (e) {
+        throw new Error(
+          `KKGameEngine: Failed to fetch latest Kaspa block for DAA bounds (${e?.message ?? e})`
+        );
+      }
+      const baseDaaScore = Number(latestBlock?.daaScore ?? 0);
+      if (!Number.isFinite(baseDaaScore) || baseDaaScore <= 0) {
+        throw new Error(
+          "KKGameEngine: Missing DAA score from latest Kaspa block"
+        );
+      }
+      const startDaaScore = Math.floor(baseDaaScore + delaySeconds * 10);
+      const endDaaScore = Math.floor(startDaaScore + gameLengthSeconds * 10);
+      let prefetchedQrng = null;
+      try {
+        prefetchedQrng = await this._withTimeout(
+          this._adapter.getQRNG("nist", 32),
+          TIMEOUTS.QRNG,
+          "QRNG fetch timed out"
+        );
+      } catch (e) {
+        throw new Error(
+          `KKGameEngine: Failed to fetch NIST QRNG (${e?.message ?? e})`
+        );
+      }
+      if (!prefetchedQrng || !Number.isFinite(prefetchedQrng.pulseIndex)) {
+        throw new Error("KKGameEngine: Missing NIST pulse data");
+      }
+      try {
+        await this._anchor.prepareForGame();
+      } catch (e) {
+        log37.warn(
+          "KKGameEngine: Could not prepare UTXOs (may have low funds)",
+          e.message
+        );
+      }
+      let genesisResult = null;
+      try {
+        genesisResult = await this._anchor.anchorGenesisSeed({
+          startDaaScore,
+          endDaaScore,
+          prefetchedData: {
+            qrng: prefetchedQrng
+          }
+        });
+      } catch (e) {
+        log37.warn("KKGameEngine: Genesis anchor failed", e.message);
+        throw e;
+      }
+      const pendingGenesis = genesisResult != null && !genesisResult.success && genesisResult.skipped === true && genesisResult.reason === "utxo_not_ready";
+      if (pendingGenesis) {
+        log37.info("KKGameEngine: Genesis pending (UTXOs not ready); will retry when pool is ready.");
+      }
+      this._state = GameState.IN_GAME;
+      this._emit(GameEvent.GAME_STARTED, {
+        gameId,
+        playerId,
+        genesis: genesisResult,
+        genesisBlockHashHex: this._genesisBlockHashHex,
         startDaaScore,
         endDaaScore,
-        prefetchedData: {
-          qrng: prefetchedQrng
-        }
+        pendingGenesis: pendingGenesis || void 0
       });
-    } catch (e) {
-      log37.warn("KKGameEngine: Genesis anchor failed", e.message);
-      throw e;
-    }
-    const pendingGenesis = genesisResult != null && !genesisResult.success && genesisResult.skipped === true && genesisResult.reason === "utxo_not_ready";
-    if (pendingGenesis) {
-      log37.info("KKGameEngine: Genesis pending (UTXOs not ready); will retry when pool is ready.");
-    }
-    this._state = GameState.IN_GAME;
-    this._emit(GameEvent.GAME_STARTED, {
-      gameId,
-      playerId,
-      genesis: genesisResult,
-      genesisBlockHashHex: this._genesisBlockHashHex,
-      startDaaScore,
-      endDaaScore,
-      pendingGenesis: pendingGenesis || void 0
-    });
-    return {
-      gameId,
-      gameIdTagHex: this._anchor?.processor?.gameIdTagHex ?? null,
-      genesisBlockHashHex: this._genesisBlockHashHex,
-      playerId,
-      genesisAnchor: genesisResult
-    };
+      return {
+        gameId,
+        gameIdTagHex: this._anchor?.processor?.gameIdTagHex ?? null,
+        genesisBlockHashHex: this._genesisBlockHashHex,
+        playerId,
+        genesisAnchor: genesisResult
+      };
+    })());
   }
   /**
    * End the current game and anchor final state to blockchain.
@@ -45185,40 +45190,42 @@ var _KKGameEngine = class _KKGameEngine {
       log37.warn("KKGameEngine: No active game to end");
       return { success: false, txId: null, auditData: null };
     }
-    this._state = GameState.ENDING;
-    let result = { success: false, txId: null, auditData: null };
-    try {
-      const anchorResult = await this._anchor.anchorFinalState(endState);
-      const auditData = this._anchor.getAuditData();
-      this._cachedAuditData = auditData;
-      await this._anchor.stopGame();
-      result = {
-        success: anchorResult?.success ?? true,
-        txId: anchorResult?.txId ?? null,
-        auditData
-      };
-      this._emit(GameEvent.GAME_ENDED, {
-        gameId: this._gameId,
-        endState,
-        ...result
-      });
-    } catch (error) {
-      result = {
-        success: false,
-        txId: null,
-        auditData: null,
-        error: error.message
-      };
-      this._emit(GameEvent.ERROR, { error: error.message, phase: "endGame" });
-    }
-    this._clearAnchorPrefixes();
-    this._opponentTimeAccumulators.clear();
-    this._ownAnchorTxIds.clear();
-    this._playerAnchorChains.clear();
-    this._state = GameState.READY;
-    this._gameId = null;
-    this._playerId = null;
-    return result;
+    return this._trackOperation((async () => {
+      this._state = GameState.ENDING;
+      let result = { success: false, txId: null, auditData: null };
+      try {
+        const anchorResult = await this._anchor.anchorFinalState(endState);
+        const auditData = this._anchor.getAuditData();
+        this._cachedAuditData = auditData;
+        await this._anchor.stopGame();
+        result = {
+          success: anchorResult?.success ?? true,
+          txId: anchorResult?.txId ?? null,
+          auditData
+        };
+        this._emit(GameEvent.GAME_ENDED, {
+          gameId: this._gameId,
+          endState,
+          ...result
+        });
+      } catch (error) {
+        result = {
+          success: false,
+          txId: null,
+          auditData: null,
+          error: error.message
+        };
+        this._emit(GameEvent.ERROR, { error: error.message, phase: "endGame" });
+      }
+      this._clearAnchorPrefixes();
+      this._opponentTimeAccumulators.clear();
+      this._ownAnchorTxIds.clear();
+      this._playerAnchorChains.clear();
+      this._state = GameState.READY;
+      this._gameId = null;
+      this._playerId = null;
+      return result;
+    })());
   }
   /**
    * Completely shutdown the game engine.
@@ -45385,6 +45392,7 @@ var _KKGameEngine = class _KKGameEngine {
    * @param {Function} handler - Called with each new block
    */
   onBlock(handler) {
+    this._ensureReady();
     this._blockHandlers.push(handler);
     if (!this._blockStreamActive) {
       this._blockStreamActive = true;
@@ -45404,6 +45412,7 @@ var _KKGameEngine = class _KKGameEngine {
    * @param {Function} handler - Handler to remove
    */
   offBlock(handler) {
+    this._ensureReady();
     if (handler) {
       this._blockHandlers = this._blockHandlers.filter((cb) => cb !== handler);
     } else {
@@ -45546,6 +45555,7 @@ var _KKGameEngine = class _KKGameEngine {
    * }
    */
   getPoolStatus() {
+    this._ensureReady();
     if (!this._anchor?.getPoolStatus) {
       return { available: 0, reserved: 0, isReady: false, isDegraded: true };
     }
@@ -45567,6 +45577,7 @@ var _KKGameEngine = class _KKGameEngine {
    * // Now game.startGame() will be instant
    */
   async prepareUtxoPool() {
+    this._ensureReady();
     if (!this._anchor?.ensureUtxoPoolReady) {
       throw new Error("Anchor facade not initialized");
     }
@@ -45597,27 +45608,28 @@ var _KKGameEngine = class _KKGameEngine {
    */
   async createLobby(options = {}) {
     this._ensureReady();
-    this._ensureNotShuttingDown();
     this._ensureLobby();
-    const lobbyName = options.lobbyName ?? options.name ?? "KKTP Lobby";
-    const gameName = options.gameName ?? options.game ?? "KKTP Game";
-    const maxMembers = options.maxMembers ?? options.maxPlayers ?? 2;
-    const displayName = options.displayName ?? void 0;
-    const result = await this._withTimeout(
-      this._lobby.hostLobby({
-        ...options,
-        lobbyName,
-        gameName,
-        maxMembers,
-        displayName
-      }),
-      TIMEOUTS.LOBBY_CREATE,
-      "Lobby creation timed out"
-    );
-    return {
-      lobbyId: result.lobbyId ?? this._lobby.getGroupMailboxId(),
-      joinCode: result.joinCode
-    };
+    return this._trackOperation((async () => {
+      const lobbyName = options.lobbyName ?? options.name ?? "KKTP Lobby";
+      const gameName = options.gameName ?? options.game ?? "KKTP Game";
+      const maxMembers = options.maxMembers ?? options.maxPlayers ?? 2;
+      const displayName = options.displayName ?? void 0;
+      const result = await this._withTimeout(
+        this._lobby.hostLobby({
+          ...options,
+          lobbyName,
+          gameName,
+          maxMembers,
+          displayName
+        }),
+        TIMEOUTS.LOBBY_CREATE,
+        "Lobby creation timed out"
+      );
+      return {
+        lobbyId: result.lobbyId ?? this._lobby.getGroupMailboxId(),
+        joinCode: result.joinCode
+      };
+    })());
   }
   /**
    * Join an existing lobby.
@@ -45628,7 +45640,6 @@ var _KKGameEngine = class _KKGameEngine {
    */
   async joinLobby(lobbyOrCode, displayName) {
     this._ensureReady();
-    this._ensureNotShuttingDown();
     this._ensureLobby();
     const poolStatus = getEntropyPoolStatus();
     if (!poolStatus.ready) {
@@ -45636,38 +45647,40 @@ var _KKGameEngine = class _KKGameEngine {
         "Entropy not ready. Please wait a moment and try again."
       );
     }
-    try {
-      const result = await this._withTimeout(
-        (async () => {
-          const res = await this._lobby.joinLobby(lobbyOrCode, displayName);
-          if (res.pending) {
-            const joined = await this._waitForLobbyState(
-              LOBBY_STATES.MEMBER,
-              35e3
-            );
-            if (!joined) {
-              this._lobby.cancelJoin("join-timeout");
-              throw new Error(
-                "Lobby join timed out. The host may not have accepted."
+    return this._trackOperation((async () => {
+      try {
+        const result = await this._withTimeout(
+          (async () => {
+            const res = await this._lobby.joinLobby(lobbyOrCode, displayName);
+            if (res.pending) {
+              const joined = await this._waitForLobbyState(
+                LOBBY_STATES.MEMBER,
+                35e3
               );
+              if (!joined) {
+                this._lobby.cancelJoin("join-timeout");
+                throw new Error(
+                  "Lobby join timed out. The host may not have accepted."
+                );
+              }
             }
-          }
-          return res;
-        })(),
-        TIMEOUTS.LOBBY_JOIN,
-        "Lobby join timed out"
-      );
-      return {
-        success: true,
-        lobbyId: this._lobby.getGroupMailboxId(),
-        ...result
-      };
-    } catch (err) {
-      if (this._lobby?.currentState === LOBBY_STATES.JOINING) {
-        this._lobby.cancelJoin("join-timeout");
+            return res;
+          })(),
+          TIMEOUTS.LOBBY_JOIN,
+          "Lobby join timed out"
+        );
+        return {
+          success: true,
+          lobbyId: this._lobby.getGroupMailboxId(),
+          ...result
+        };
+      } catch (err) {
+        if (this._lobby?.currentState === LOBBY_STATES.JOINING) {
+          this._lobby.cancelJoin("join-timeout");
+        }
+        throw err;
       }
-      throw err;
-    }
+    })());
   }
   /**
    * Discover lobbies with a callback.
@@ -45709,6 +45722,7 @@ var _KKGameEngine = class _KKGameEngine {
    * @param {string} [reason] - Reason for leaving
    */
   async leaveLobby(reason) {
+    this._ensureReady();
     if (this._lobby) {
       await this._lobby.leaveLobby(reason);
     }
@@ -45719,6 +45733,7 @@ var _KKGameEngine = class _KKGameEngine {
    * @param {string} [reason] - Reason for closing
    */
   async closeLobby(reason) {
+    this._ensureReady();
     this._ensureLobby();
     if (this._lobby) {
       await this._lobby.closeLobby(reason);
@@ -45730,6 +45745,7 @@ var _KKGameEngine = class _KKGameEngine {
    * @param {string|Object} message - Message to send
    */
   async sendLobbyMessage(message) {
+    this._ensureReady();
     this._ensureLobby();
     if (this._lobby?.currentState === LOBBY_STATES.JOINING) {
       const joined = await this._waitForLobbyState(LOBBY_STATES.MEMBER, 15e3);
@@ -45746,6 +45762,7 @@ var _KKGameEngine = class _KKGameEngine {
    * @returns {Array<{id: string, name: string, isHost: boolean}>}
    */
   getLobbyMembers() {
+    this._ensureReady();
     const members = this._lobby?.members ?? [];
     return members.map((member) => ({
       id: member?.pubSig ?? member?.id ?? null,
@@ -46046,6 +46063,7 @@ var _KKGameEngine = class _KKGameEngine {
    * @returns {Object|Promise<Object>|null} Audit data including merkle proofs
    */
   getAuditData(options = {}, genesisBlockHashHex = null) {
+    this._ensureReady();
     if (!options || typeof options === "object" && !options.gameId && !options.genesisBlockHashHex) {
       if (this._cachedAuditData) {
         return this._cachedAuditData;
@@ -46102,6 +46120,7 @@ var _KKGameEngine = class _KKGameEngine {
    * @returns {string|null}
    */
   getMerkleRoot() {
+    this._ensureReady();
     return this._anchor?.getMerkleRoot() ?? null;
   }
   /**
@@ -46110,6 +46129,7 @@ var _KKGameEngine = class _KKGameEngine {
    * @returns {Array}
    */
   getMoveHistory() {
+    this._ensureReady();
     return this._anchor?.getMoveHistory() ?? [];
   }
   /**
@@ -46118,6 +46138,7 @@ var _KKGameEngine = class _KKGameEngine {
    * @returns {number}
    */
   getMoveCount() {
+    this._ensureReady();
     return this._anchor?.getMoveCount() ?? 0;
   }
   // ═══════════════════════════════════════════════════════════════
@@ -46236,6 +46257,9 @@ var _KKGameEngine = class _KKGameEngine {
   }
   /** @private */
   _ensureReady() {
+    if (this._shuttingDown) {
+      throw new Error("KKGameEngine is shutting down - operation rejected");
+    }
     if (this._state === GameState.UNINITIALIZED) {
       throw new Error("KKGameEngine: Call init() first");
     }
@@ -46413,7 +46437,12 @@ var _KKGameEngine = class _KKGameEngine {
       );
     }
     if (this._adapter.startScanner) {
-      this._adapter.startScanner().catch(() => {
+      this._adapter.startScanner().catch((err) => {
+        log37.warn("KKGameEngine: Scanner start failed", err?.message ?? err);
+        this._emit(GameEvent.ERROR, {
+          error: "Scanner start failed",
+          detail: err?.message
+        });
       });
     }
   }
