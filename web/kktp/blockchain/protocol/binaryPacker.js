@@ -148,7 +148,7 @@ export class BinaryPacker {
         const isGameEvent = move.isGameEvent === true;
         const coinsTotal = isGameEvent
           ? (move.eventData?.total ?? move.coinsTotal ?? 0)
-          : 65535;
+          : (move.coinsTotal ?? 65535);
         packedMoves.push(
           this.packSingleMove({
             action: move.action,

@@ -34584,7 +34584,7 @@ var _BinaryPacker = class _BinaryPacker {
           ANCHOR.TIME_DELTA_MAX
         );
         const isGameEvent = move.isGameEvent === true;
-        const coinsTotal = isGameEvent ? move.eventData?.total ?? move.coinsTotal ?? 0 : 65535;
+        const coinsTotal = isGameEvent ? move.eventData?.total ?? move.coinsTotal ?? 0 : move.coinsTotal ?? 65535;
         packedMoves.push(
           this.packSingleMove({
             action: move.action,
