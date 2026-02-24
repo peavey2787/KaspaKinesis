@@ -919,6 +919,26 @@ export class KKGameEngine {
   }
 
   /**
+   * Manually trigger a heartbeat anchor immediately (e.g. after a meaningful event).
+   * Use this in addition to the automatic ~500ms heartbeat when you want to anchor
+   * right after a specific moment (milestone, checkpoint, important move).
+   *
+   * @param {Object} [options] - Optional { retryCount, retryDelayMs } for this send
+   * @returns {Promise<{ success: boolean, txId?: string, error?: string }>}
+   *
+   * @example
+   * game.recordEvent('checkpoint_reached', { lap: 2 });
+   * await game.anchorHeartbeatNow();
+   */
+  async anchorHeartbeatNow(options = {}) {
+    this._ensureInGame();
+    if (!this._anchor?.anchorHeartbeatNow) {
+      return { success: false, error: "Heartbeat anchor not available" };
+    }
+    return this._anchor.anchorHeartbeatNow(options);
+  }
+
+  /**
    * Receive and validate an opponent's move (multiplayer).
    *
    * @param {Object} moveData - Move data received from opponent
