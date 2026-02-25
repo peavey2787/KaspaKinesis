@@ -73,6 +73,7 @@ export function VRFVisualizer() {
   const [portalReady, setPortalReady] = useState(false)
   const intervalRef = useRef<NodeJS.Timeout | null>(null)
   const outputCountRef = useRef(0)
+  const processedHashesRef = useRef<Set<string>>(new Set())
 
   const isTransientBlockError = (message: string | null | undefined) => {
     if (!message) return false
@@ -170,10 +171,27 @@ export function VRFVisualizer() {
 
   const addBlock = useCallback(async () => {
     const newBlocks = await fetchRealBlocks()
-    setBlocks(prev => [...prev.slice(-(10 - newBlocks.length)), ...newBlocks])
+    setBlocks(prev => {
+      const existingHashes = new Set(prev.map(b => (b.hash || '').toLowerCase()))
+      const uniqueNew = newBlocks.filter(
+        b => !existingHashes.has((b.hash || '').toLowerCase()),
+      )
+      if (uniqueNew.length === 0) return prev
+      const deduped = [...prev, ...uniqueNew]
+      return deduped.slice(-10)
+    })
   }, [fetchRealBlocks])
 
   const processBlock = useCallback(async (block: Block) => {
+    const blockHashNorm = (block.hash || '').toLowerCase()
+    if (processedHashesRef.current.has(blockHashNorm)) {
+      setBlocks(prev => prev.map(b =>
+        b.id === block.id ? { ...b, processed: true } : b,
+      ))
+      return
+    }
+    processedHashesRef.current.add(blockHashNorm)
+
     setCurrentProcessing(block.id)
     setFoldingSteps([])
     setCurrentStep(0)
@@ -250,11 +268,13 @@ export function VRFVisualizer() {
 
       const finalOutput = proofResult.finalOutput
 
-      const kaspaEvidenceHash =
-        proof?.evidence?.kaspa?.[0]?.hash ||
-        proof?.evidence?.kaspa?.[0]?.blockHash ||
-        proof?.evidence?.kaspa?.[0]?.id ||
-        (block.source === 'kaspa' ? block.hash : '')
+      const displayInputHash =
+        block.source === 'kaspa'
+          ? block.hash
+          : proof?.evidence?.kaspa?.[0]?.hash ||
+            proof?.evidence?.kaspa?.[0]?.blockHash ||
+            proof?.evidence?.kaspa?.[0]?.id ||
+            ''
 
       // Complete processing
       await new Promise(r => setTimeout(r, 200))
@@ -273,7 +293,7 @@ export function VRFVisualizer() {
       setEntropyOutputs(prev => [...prev.slice(-9), {
         outputId: `${block.id}-${outputCountRef.current}`,
         blockId: block.id,
-        inputHash: kaspaEvidenceHash ? kaspaEvidenceHash.slice(0, 16) + '...' : 'n/a',
+        inputHash: displayInputHash ? displayInputHash.slice(0, 16) + '...' : 'n/a',
         foldedValue: folded1.slice(0, 16) + '...',
         foldedFull: folded1,
         finalEntropy: finalOutput.slice(0, 16) + '...',
@@ -344,7 +364,10 @@ export function VRFVisualizer() {
 
   useEffect(() => {
     if (!currentProcessing && isRunning) {
-      const unprocessed = blocks.find(b => !b.processed)
+      const normalizedHash = (b: Block) => (b.hash || '').toLowerCase()
+      const unprocessed = blocks.find(
+        b => !b.processed && !processedHashesRef.current.has(normalizedHash(b)),
+      )
       if (unprocessed) {
         setTimeout(() => processBlock(unprocessed), 500)
       }
@@ -361,6 +384,7 @@ export function VRFVisualizer() {
     setError(null)
     setIsAwaitingBlocks(false)
     outputCountRef.current = 0
+    processedHashesRef.current.clear()
   }
 
   const getSourceColor = (source: string) => {

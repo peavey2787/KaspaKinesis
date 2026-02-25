@@ -63,7 +63,7 @@ export class KaspaPortal {
     this.transport = new TransportFacade();
     this.identity = new IdentityFacade();
     this.crypto = new CryptoFacade();
-    this.vrf = new VRFFacade(false);
+    this.vrf = new VRFFacade(false, this);
 
     // Initialized on connect()
     this.intelligence = null;

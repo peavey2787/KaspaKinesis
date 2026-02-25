@@ -4,7 +4,7 @@
 import { KASPA_BLOCK_COUNT } from "../constants.js";
 import { Block } from "../models/Block.js";
 import { logInfo } from "../logs/logger.js";
-import { kaspaPortal } from "../../../kaspaPortal.js";
+
 // Rolling buffer of recent blocks (newest first)
 const BUFFER_SIZE = 20;
 let _blockBuffer = [];
@@ -15,17 +15,22 @@ let _unsubscribe = null;
 let _waitForResolvers = [];
 
 /**
- * Subscribe to live blocks from kaspaPortal
- * Call this once during initialization
- * @param {Object} kaspaPortal - The kaspaPortal singleton
+ * Subscribe to live blocks from the given portal instance.
+ * Call this once during initialization with the same KaspaPortal that receives connect() so the VRF buffer gets blocks from the correct scanner.
+ * @param {Object} portal - KaspaPortal instance (must have onNewBlock)
  */
-export async function subscribeToBlocks() {
+export async function subscribeToBlocks(portal) {
   if (_subscribed) {
     logInfo("Already subscribed to Kaspa blocks");
     return;
   }
+  if (!portal || typeof portal.onNewBlock !== "function") {
+    throw new Error(
+      "subscribeToBlocks(portal) requires a KaspaPortal instance with onNewBlock",
+    );
+  }
 
-  _unsubscribe = await kaspaPortal?.onNewBlock((block) => {
+  _unsubscribe = await portal.onNewBlock((block) => {
     _addBlockToBuffer(block);
   });
 

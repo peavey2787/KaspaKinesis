@@ -39373,12 +39373,17 @@ var _blockBuffer = [];
 var _subscribed = false;
 var _unsubscribe = null;
 var _waitForResolvers = [];
-async function subscribeToBlocks() {
+async function subscribeToBlocks(portal) {
   if (_subscribed) {
     logInfo("Already subscribed to Kaspa blocks");
     return;
   }
-  _unsubscribe = await kaspaPortal?.onNewBlock((block) => {
+  if (!portal || typeof portal.onNewBlock !== "function") {
+    throw new Error(
+      "subscribeToBlocks(portal) requires a KaspaPortal instance with onNewBlock"
+    );
+  }
+  _unsubscribe = await portal.onNewBlock((block) => {
     _addBlockToBuffer(block);
   });
   _subscribed = true;
@@ -41737,18 +41742,27 @@ var log12 = Logger.create(LogModule.vrf.vrfFacade);
 var _VRFFacade = class _VRFFacade {
   /**
    * @param {boolean|object} logger - true for console, false for silent, or a custom logger object
+   * @param {Object} [portal] - KaspaPortal instance; required for block subscription so the fetcher uses the same connected instance
    */
-  constructor(logger = false) {
+  constructor(logger = false, portal = null) {
     setLoggerProvider(logger);
     this._subscribed = false;
+    this._portal = portal ?? null;
   }
   /**
-   * Initialize VRF with kaspaPortal reference
-   * Subscribes to live blocks for entropy buffer
+   * Initialize VRF and subscribe to live blocks for the entropy buffer.
+   * Uses the portal instance passed in the constructor so the fetcher always receives blocks from the same connected KaspaPortal.
+   * @returns {Promise<void>}
    */
-  init() {
+  async init() {
     if (this._subscribed) return;
-    subscribeToBlocks();
+    if (!this._portal) {
+      log12.warn(
+        "VRFFacade: no portal set, block subscription skipped (pass portal in constructor for VRF block buffer)"
+      );
+      return;
+    }
+    await subscribeToBlocks(this._portal);
     this._subscribed = true;
   }
   /**
@@ -42085,7 +42099,7 @@ var _KaspaPortal = class _KaspaPortal {
     this.transport = new TransportFacade();
     this.identity = new IdentityFacade();
     this.crypto = new CryptoFacade();
-    this.vrf = new VRFFacade(false);
+    this.vrf = new VRFFacade(false, this);
     this.intelligence = null;
   }
   // ═══════════════════════════════════════════════════════════════
