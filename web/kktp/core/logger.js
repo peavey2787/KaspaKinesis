@@ -132,6 +132,17 @@ export const LogModule = Object.freeze({
       lobbyUtxo: "lobby.parts.lobbyUtxo",
     }),
   }),
+  voice: Object.freeze({
+    root: "voice",
+    voiceFacade: "voice.voiceFacade",
+    rtt: "voice.rtt",
+    lease: "voice.lease",
+    audio: "voice.audio",
+    payload: "voice.payload",
+    tx: "voice.tx",
+    inbound: "voice.inbound",
+    playback: "voice.playback",
+  }),
   anchor: Object.freeze({
     root: "anchor",
     anchorFinal: "anchor.anchorFinal",
@@ -198,6 +209,8 @@ export const Logger = {
   disableKktpLogs: () => Logger.disableModule(LogModule.kktp.root),
   enableLobbyLogs: () => Logger.enableModule(LogModule.lobby.root),
   disableLobbyLogs: () => Logger.disableModule(LogModule.lobby.root),
+  enableVoiceLogs: () => Logger.enableModule(LogModule.voice.root),
+  disableVoiceLogs: () => Logger.disableModule(LogModule.voice.root),
   enableAnchorLogs: () => Logger.enableModule(LogModule.anchor.root),
   disableAnchorLogs: () => Logger.disableModule(LogModule.anchor.root),
 

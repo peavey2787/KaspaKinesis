@@ -186,6 +186,15 @@ export class LobbyFacade {
     return this._manager.lobby?.groupMailboxId ?? null;
   }
 
+  /**
+   * Get a 32-byte voice group key derived from the lobby group key.
+   * All peers in the lobby use this for voice encrypt/decrypt.
+   * @returns {Uint8Array|null} Voice group key (32 bytes) or null if not in a lobby
+   */
+  getVoiceGroupKey() {
+    return this._manager.getVoiceGroupKey();
+  }
+
   // ─────────────────────────────────────────────────────────────
   // Member Management (Host only)
   // ─────────────────────────────────────────────────────────────

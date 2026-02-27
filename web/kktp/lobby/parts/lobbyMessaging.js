@@ -116,6 +116,16 @@ export async function decryptAndProcessMessage(ctx, codec, encrypted, key) {
       ctx.lobby.groupMailboxId
     );
 
+    // Forward voice_dh to registered handler (same as DM path)
+    try {
+      const parsed = JSON.parse(decrypted);
+      if (parsed && parsed.type === "voice_dh" && typeof ctx.callbacks.onVoiceDhFromGroup === "function") {
+        ctx.callbacks.onVoiceDhFromGroup(ctx.lobby.groupMailboxId, parsed);
+      }
+    } catch (_) {
+      // not JSON or not voice_dh
+    }
+
     // Add to history with nonce for potential future deduplication
     addToHistory(ctx, {
       type: "inbound",

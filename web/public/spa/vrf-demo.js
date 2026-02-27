@@ -33426,6 +33426,17 @@ var LogModule = Object.freeze({
       lobbyUtxo: "lobby.parts.lobbyUtxo"
     })
   }),
+  voice: Object.freeze({
+    root: "voice",
+    voiceFacade: "voice.voiceFacade",
+    rtt: "voice.rtt",
+    lease: "voice.lease",
+    audio: "voice.audio",
+    payload: "voice.payload",
+    tx: "voice.tx",
+    inbound: "voice.inbound",
+    playback: "voice.playback"
+  }),
   anchor: Object.freeze({
     root: "anchor",
     anchorFinal: "anchor.anchorFinal",
@@ -33485,6 +33496,8 @@ var Logger = {
   disableKktpLogs: /* @__PURE__ */ __name(() => Logger.disableModule(LogModule.kktp.root), "disableKktpLogs"),
   enableLobbyLogs: /* @__PURE__ */ __name(() => Logger.enableModule(LogModule.lobby.root), "enableLobbyLogs"),
   disableLobbyLogs: /* @__PURE__ */ __name(() => Logger.disableModule(LogModule.lobby.root), "disableLobbyLogs"),
+  enableVoiceLogs: /* @__PURE__ */ __name(() => Logger.enableModule(LogModule.voice.root), "enableVoiceLogs"),
+  disableVoiceLogs: /* @__PURE__ */ __name(() => Logger.disableModule(LogModule.voice.root), "disableVoiceLogs"),
   enableAnchorLogs: /* @__PURE__ */ __name(() => Logger.enableModule(LogModule.anchor.root), "enableAnchorLogs"),
   disableAnchorLogs: /* @__PURE__ */ __name(() => Logger.disableModule(LogModule.anchor.root), "disableAnchorLogs"),
   create: /* @__PURE__ */ __name((name = "KKTP") => {

@@ -23022,6 +23022,17 @@ var LogModule = Object.freeze({
       lobbyUtxo: "lobby.parts.lobbyUtxo"
     })
   }),
+  voice: Object.freeze({
+    root: "voice",
+    voiceFacade: "voice.voiceFacade",
+    rtt: "voice.rtt",
+    lease: "voice.lease",
+    audio: "voice.audio",
+    payload: "voice.payload",
+    tx: "voice.tx",
+    inbound: "voice.inbound",
+    playback: "voice.playback"
+  }),
   anchor: Object.freeze({
     root: "anchor",
     anchorFinal: "anchor.anchorFinal",
@@ -23081,6 +23092,8 @@ var Logger = {
   disableKktpLogs: /* @__PURE__ */ __name(() => Logger.disableModule(LogModule.kktp.root), "disableKktpLogs"),
   enableLobbyLogs: /* @__PURE__ */ __name(() => Logger.enableModule(LogModule.lobby.root), "enableLobbyLogs"),
   disableLobbyLogs: /* @__PURE__ */ __name(() => Logger.disableModule(LogModule.lobby.root), "disableLobbyLogs"),
+  enableVoiceLogs: /* @__PURE__ */ __name(() => Logger.enableModule(LogModule.voice.root), "enableVoiceLogs"),
+  disableVoiceLogs: /* @__PURE__ */ __name(() => Logger.disableModule(LogModule.voice.root), "disableVoiceLogs"),
   enableAnchorLogs: /* @__PURE__ */ __name(() => Logger.enableModule(LogModule.anchor.root), "enableAnchorLogs"),
   disableAnchorLogs: /* @__PURE__ */ __name(() => Logger.disableModule(LogModule.anchor.root), "disableAnchorLogs"),
   create: /* @__PURE__ */ __name((name = "KKTP") => {
@@ -38810,8 +38823,23 @@ init_canonical();
 
 // kktp/protocol/integrity/handshake.js
 init_canonical();
+import { blake2b as blake2b2 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
+
+// kktp/protocol/utils/sessionKeyDerivation.js
 import { blake2b } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
 import { hkdf } from "https://esm.sh/@noble/hashes@1.3.0/hkdf";
+function deriveSessionKey(saltBytes, sharedSecretBytes, infoBytes, length = 32) {
+  const key = hkdf(blake2b, saltBytes, sharedSecretBytes, infoBytes, length);
+  if (!(key instanceof Uint8Array) || key.length !== length) {
+    throw new Error(
+      `deriveSessionKey: expected ${length}-byte Uint8Array, got ${typeof key} of length ${key?.length}`
+    );
+  }
+  return key;
+}
+__name(deriveSessionKey, "deriveSessionKey");
+
+// kktp/protocol/integrity/handshake.js
 function computeVrfInputHash(...hexStrings) {
   const totalLen = hexStrings.reduce((sum, h) => sum + h.length / 2, 0);
   const combined = new Uint8Array(totalLen);
@@ -38821,7 +38849,7 @@ function computeVrfInputHash(...hexStrings) {
     combined.set(bytes, offset);
     offset += bytes.length;
   }
-  return blake2b(combined, { dkLen: 32 });
+  return blake2b2(combined, { dkLen: 32 });
 }
 __name(computeVrfInputHash, "computeVrfInputHash");
 async function establishSession(adapter, discovery, response, keyIndex = 0, dhPrivateKey = null, isInitiator = true) {
@@ -38907,17 +38935,7 @@ async function establishSession(adapter, discovery, response, keyIndex = 0, dhPr
   const info = new Uint8Array(pubSigA.length + pubSigB.length);
   info.set(pubSigA, 0);
   info.set(pubSigB, pubSigA.length);
-  const kSessionBytes = hkdf(blake2b, sidBytes, sharedSecretBytes, info, 32);
-  if (!(kSessionBytes instanceof Uint8Array) || kSessionBytes.length !== 32) {
-    throw new Error(
-      `Invalid K_session: expected 32-byte Uint8Array, got ${typeof kSessionBytes} of length ${kSessionBytes?.length}`
-    );
-  }
-  if (!(kSessionBytes instanceof Uint8Array) || kSessionBytes.length !== 32) {
-    throw new Error(
-      `Invalid K_session length: expected 32, got ${kSessionBytes?.length}`
-    );
-  }
+  const kSessionBytes = deriveSessionKey(sidBytes, sharedSecretBytes, info, 32);
   session.setSessionKey(kSessionBytes);
   const mailboxInput = new Uint8Array(
     pubSigA.length + pubSigB.length + sidBytes.length
@@ -38925,7 +38943,7 @@ async function establishSession(adapter, discovery, response, keyIndex = 0, dhPr
   mailboxInput.set(pubSigA, 0);
   mailboxInput.set(pubSigB, pubSigA.length);
   mailboxInput.set(sidBytes, pubSigA.length + pubSigB.length);
-  const mailboxId = bytesToHex(blake2b(mailboxInput, { dkLen: 32 }));
+  const mailboxId = bytesToHex(blake2b2(mailboxInput, { dkLen: 32 }));
   return { session, mailboxId, sessionKey: kSessionBytes };
 }
 __name(establishSession, "establishSession");
@@ -39306,11 +39324,11 @@ __name(_KKTPStateMachine, "KKTPStateMachine");
 var KKTPStateMachine = _KKTPStateMachine;
 
 // kktp/protocol/utils/secureId.js
-import { blake2b as blake2b2 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
+import { blake2b as blake2b3 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
 function finalizeId(rawEntropy, context) {
   const combined = `${String(rawEntropy).toLowerCase()}-${String(context).toLowerCase()}`;
   return bytesToHex(
-    blake2b2(new TextEncoder().encode(combined), { dkLen: 32 })
+    blake2b3(new TextEncoder().encode(combined), { dkLen: 32 })
   ).toLowerCase();
 }
 __name(finalizeId, "finalizeId");
@@ -39342,9 +39360,9 @@ __name(generateSecureId, "generateSecureId");
 
 // kktp/protocol/integrity/anchorFactory.js
 import { xchacha20poly1305 as xchacha20poly13052 } from "https://esm.sh/v135/@noble/ciphers/chacha";
-import { blake2b as blake2b3 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
+import { blake2b as blake2b4 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
 function computeVrfInputHash2(...hexStrings) {
-  const blake = blake2b3.create({ dkLen: 32 });
+  const blake = blake2b4.create({ dkLen: 32 });
   blake.update(new TextEncoder().encode("KKTP-VRF-V1"));
   for (const hex of hexStrings) {
     const bytes = hexToBytes2(hex.toLowerCase());
@@ -39487,7 +39505,7 @@ var _AnchorFactory = class _AnchorFactory {
    */
   async _deriveMessageKey(baseKey, info) {
     const source = new Uint8Array([...baseKey, ...info]);
-    return blake2b3(source, { dkLen: 32 });
+    return blake2b4(source, { dkLen: 32 });
   }
 };
 __name(_AnchorFactory, "AnchorFactory");
@@ -40563,6 +40581,7 @@ function createDefaultCallbacks() {
     onMemberJoin: null,
     onMemberLeave: null,
     onGroupMessage: null,
+    onVoiceDhFromGroup: null,
     onKeyRotation: null,
     onLobbyClose: null,
     onStateChange: null,
@@ -41873,7 +41892,7 @@ __name(_LobbyCodec, "LobbyCodec");
 var LobbyCodec = _LobbyCodec;
 
 // kktp/lobby/parts/lobbyUtils.js
-import { blake2b as blake2b4 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
+import { blake2b as blake2b5 } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
 var uint8ToHex = bytesToHex;
 var hexToUint8 = hexToBytes2;
 async function generateGroupKey() {
@@ -41883,7 +41902,7 @@ __name(generateGroupKey, "generateGroupKey");
 function deriveGroupMailboxId(lobbyId) {
   const encoder = new TextEncoder();
   const data = encoder.encode(`KKTP:GROUP:MAILBOX:${lobbyId}`);
-  const hash = blake2b4(data, { dkLen: 32 });
+  const hash = blake2b5(data, { dkLen: 32 });
   return uint8ToHex(hash);
 }
 __name(deriveGroupMailboxId, "deriveGroupMailboxId");
@@ -41895,7 +41914,7 @@ function computeStateRoot(lobby) {
     members
   });
   const encoder = new TextEncoder();
-  const hash = blake2b4(encoder.encode(data), { dkLen: 32 });
+  const hash = blake2b5(encoder.encode(data), { dkLen: 32 });
   return uint8ToHex(hash);
 }
 __name(computeStateRoot, "computeStateRoot");
@@ -42342,7 +42361,8 @@ var LOBBY_MESSAGE_TYPES = {
   LOBBY_LEAVE: "lobby_leave",
   LOBBY_KICKED: "lobby_kicked",
   LOBBY_CLOSE: "lobby_close",
-  GROUP_MESSAGE: "group_message"
+  GROUP_MESSAGE: "group_message",
+  VOICE_DH: "voice_dh"
 };
 var _LobbyMessageHandler = class _LobbyMessageHandler {
   /**
@@ -42350,6 +42370,14 @@ var _LobbyMessageHandler = class _LobbyMessageHandler {
    */
   constructor(lobbyManager) {
     this.lobbyManager = lobbyManager;
+    this._onVoiceDhMessage = null;
+  }
+  /**
+   * Register handler for voice_dh messages (bootstrap voice session over lobby). When a decrypted DM has type voice_dh, this is called with (dmMailboxId, msg).
+   * @param {((dmMailboxId: string, msg: { type: string, pub?: string }) => void) | null} fn
+   */
+  setOnVoiceDhMessage(fn) {
+    this._onVoiceDhMessage = fn ?? null;
   }
   /**
    * Process an incoming DM message that may be lobby-related
@@ -42425,6 +42453,13 @@ var _LobbyMessageHandler = class _LobbyMessageHandler {
         });
         this._handleLobbyClose(msg);
         return true;
+      case LOBBY_MESSAGE_TYPES.VOICE_DH:
+        if (this._onVoiceDhMessage) {
+          this._onVoiceDhMessage(dmMailboxId, msg);
+          return true;
+        }
+        log27.debug("LobbyMessageHandler: voice_dh received but no handler registered");
+        return false;
       default:
         log27.debug("LobbyMessageHandler: Unrecognized lobby message type", {
           type: msg.type
@@ -42887,6 +42922,13 @@ async function decryptAndProcessMessage(ctx, codec, encrypted, key) {
       key,
       ctx.lobby.groupMailboxId
     );
+    try {
+      const parsed = JSON.parse(decrypted);
+      if (parsed && parsed.type === "voice_dh" && typeof ctx.callbacks.onVoiceDhFromGroup === "function") {
+        ctx.callbacks.onVoiceDhFromGroup(ctx.lobby.groupMailboxId, parsed);
+      }
+    } catch (_) {
+    }
     addToHistory(ctx, {
       type: "inbound",
       senderPubSig: encrypted.senderPubSig,
@@ -43576,7 +43618,8 @@ async function discoverLobby(ctx, options = {}) {
     autoStartScanner = true,
     prefix = LOBBY_DISCOVERY_PREFIX,
     onLobby,
-    onError
+    onError,
+    maxAgeMins = null
   } = options;
   if (!ctx.adapter?.addPrefix || !ctx.adapter?.onNewTransactionMatch) {
     throw new Error("KKTP Lobby: Scanner adapter is not available");
@@ -43608,6 +43651,10 @@ async function discoverLobby(ctx, options = {}) {
       if (!includeExpired) {
         const expectedEndMs = getExpectedEndMs(anchor, match?.timestamp);
         if (expectedEndMs && Date.now() > expectedEndMs) return;
+      }
+      if (maxAgeMins != null && Number.isFinite(maxAgeMins) && maxAgeMins > 0) {
+        const ts = match?.timestamp;
+        if (ts != null && Date.now() - Number(ts) > maxAgeMins * 60 * 1e3) return;
       }
       const lobbyId = anchor.sid;
       if (!lobbyId || seen.has(lobbyId)) return;
@@ -43909,6 +43956,7 @@ var _LobbyManager = class _LobbyManager {
       onMemberJoin: null,
       onMemberLeave: null,
       onGroupMessage: null,
+      onVoiceDhFromGroup: /* @__PURE__ */ __name((groupMailboxId, msg) => this.handler._onVoiceDhMessage?.(groupMailboxId, msg), "onVoiceDhFromGroup"),
       onKeyRotation: null,
       onLobbyClose: null,
       onStateChange: null,
@@ -43926,6 +43974,23 @@ var _LobbyManager = class _LobbyManager {
   /** @returns {Object|null} Current lobby info */
   get lobby() {
     return this._ctx.lobby;
+  }
+  /**
+   * Get a 32-byte voice group key derived from the lobby group key.
+   * All peers in the lobby can use this for voice encrypt/decrypt.
+   * @returns {Uint8Array|null} Voice group key (32 bytes) or null if not in a lobby
+   */
+  getVoiceGroupKey() {
+    if (this._ctx.state !== LOBBY_STATES.HOSTING && this._ctx.state !== LOBBY_STATES.MEMBER) {
+      return null;
+    }
+    const groupKey = this._ctx.lobby?.groupKey;
+    if (!(groupKey instanceof Uint8Array) || groupKey.length !== 32) {
+      return null;
+    }
+    const salt = new TextEncoder().encode("KKTP:voice:group:1");
+    const info = this._ctx.lobby?.groupMailboxId ? new TextEncoder().encode(this._ctx.lobby.groupMailboxId) : new Uint8Array(0);
+    return deriveSessionKey(salt, groupKey, info, 32);
   }
   /** @returns {boolean} Whether this client is the lobby host */
   get isHost() {
@@ -44751,6 +44816,14 @@ var _LobbyFacade = class _LobbyFacade {
   getGroupMailboxId() {
     return this._manager.lobby?.groupMailboxId ?? null;
   }
+  /**
+   * Get a 32-byte voice group key derived from the lobby group key.
+   * All peers in the lobby use this for voice encrypt/decrypt.
+   * @returns {Uint8Array|null} Voice group key (32 bytes) or null if not in a lobby
+   */
+  getVoiceGroupKey() {
+    return this._manager.getVoiceGroupKey();
+  }
   // ─────────────────────────────────────────────────────────────
   // Member Management (Host only)
   // ─────────────────────────────────────────────────────────────
@@ -44854,6 +44927,7 @@ var _KKGameEngine = class _KKGameEngine {
     this._incomingUnsubscribe = null;
     this._anchorPrefixHexes = [];
     this._cachedAuditData = null;
+    this._voiceHandler = null;
     this._initPromise = null;
     this._activeOperations = /* @__PURE__ */ new Set();
     this._shuttingDown = false;
@@ -45807,9 +45881,10 @@ var _KKGameEngine = class _KKGameEngine {
    * Uses the game namespace (set via setGameNamespace or init) for sovereign prefix and meta.game filter.
    *
    * @param {Function} onLobby - Callback for each discovered lobby
+   * @param {Object} [options] - Discovery options (e.g. maxAgeMins)
    * @returns {Function} Unsubscribe function
    */
-  searchLobbies(onLobby) {
+  searchLobbies(onLobby, options = {}) {
     this._ensureReady();
     this._ensureLobby();
     if (!this._gameNamespaceId || typeof this._gameNamespaceId !== "string") {
@@ -45824,7 +45899,8 @@ var _KKGameEngine = class _KKGameEngine {
         controller = await this._lobby.discoverLobby({
           prefix: sovereignPrefix,
           gameName,
-          onLobby
+          onLobby,
+          ...options
         });
         if (stopped) {
           controller?.stop?.();
@@ -46537,6 +46613,10 @@ var _KKGameEngine = class _KKGameEngine {
         }
         return;
       }
+      if (rawPayload.startsWith("KKTP:V:")) {
+        if (this._voiceHandler) this._voiceHandler.handleMatch(match);
+        return;
+      }
       const event = await this._session.processIncomingPayload(rawPayload);
       if (!event || event.type !== "messages" || !this._lobby || !event.mailboxId) {
         if (rawPayload.startsWith("KKTP:") && this._lobby) {
@@ -46766,6 +46846,27 @@ var _KKGameEngine = class _KKGameEngine {
         (_, reject) => setTimeout(() => reject(new Error(message)), timeoutMs)
       )
     ]);
+  }
+  // ---------------------------------------------------------------------------
+  // Voice handler registration (same pattern as lobby — engine routes, handler processes)
+  // ---------------------------------------------------------------------------
+  /**
+   * Register the voice inbound handler so the engine routes KKTP:V: matches to it.
+   * @param {{ handleMatch: (data: Object) => void, destroy?: () => void }} handler
+   */
+  registerVoiceHandler(handler) {
+    if (this._voiceHandler) this.unregisterVoiceHandler();
+    this._voiceHandler = handler;
+    log37.info("KKGameEngine: voice handler registered");
+  }
+  /**
+   * Unregister the voice handler and call its cleanup hook if present.
+   */
+  unregisterVoiceHandler() {
+    if (!this._voiceHandler) return;
+    this._voiceHandler.destroy?.();
+    this._voiceHandler = null;
+    log37.info("KKGameEngine: voice handler unregistered");
   }
 };
 __name(_KKGameEngine, "KKGameEngine");

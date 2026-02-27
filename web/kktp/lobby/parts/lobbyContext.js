@@ -69,6 +69,7 @@ export const DEFAULT_CONFIG = {
  * @property {function|null} onMemberJoin - Member join callback
  * @property {function|null} onMemberLeave - Member leave callback
  * @property {function|null} onGroupMessage - Group message callback
+ * @property {function|null} onVoiceDhFromGroup - Called when decrypted group plaintext has type voice_dh (mailboxId, msg)
  * @property {function|null} onKeyRotation - Key rotation callback
  * @property {function|null} onLobbyClose - Lobby close callback
  * @property {function|null} onStateChange - State change callback
@@ -113,6 +114,7 @@ export function createDefaultCallbacks() {
     onMemberJoin: null,
     onMemberLeave: null,
     onGroupMessage: null,
+    onVoiceDhFromGroup: null,
     onKeyRotation: null,
     onLobbyClose: null,
     onStateChange: null,

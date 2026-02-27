@@ -204,6 +204,7 @@ export async function discoverLobby(ctx, options = {}) {
     prefix = LOBBY_DISCOVERY_PREFIX,
     onLobby,
     onError,
+    maxAgeMins = null,
   } = options;
 
   if (!ctx.adapter?.addPrefix || !ctx.adapter?.onNewTransactionMatch) {
@@ -242,6 +243,11 @@ export async function discoverLobby(ctx, options = {}) {
       if (!includeExpired) {
         const expectedEndMs = getExpectedEndMs(anchor, match?.timestamp);
         if (expectedEndMs && Date.now() > expectedEndMs) return;
+      }
+
+      if (maxAgeMins != null && Number.isFinite(maxAgeMins) && maxAgeMins > 0) {
+        const ts = match?.timestamp;
+        if (ts != null && Date.now() - Number(ts) > maxAgeMins * 60 * 1000) return;
       }
 
       const lobbyId = anchor.sid;

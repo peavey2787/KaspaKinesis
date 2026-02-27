@@ -6,7 +6,7 @@ import {
 import { canonicalize, prepareForSigning } from "../integrity/canonical.js";
 import { bytesToHex, hexToBytes } from "../../core/conversions.js";
 import { blake2b } from "https://esm.sh/@noble/hashes@1.3.0/blake2b";
-import { hkdf } from "https://esm.sh/@noble/hashes@1.3.0/hkdf";
+import { deriveSessionKey } from "../utils/sessionKeyDerivation.js";
 
 /**
  * Computes VRF input hash per §6.1: H(pub_sig || pub_dh || sid)
@@ -167,28 +167,11 @@ export async function establishSession(
   const pubSigB = hexToBytes(response.pub_sig_resp);
   const sidBytes = hexToBytes(discovery.sid);
 
-  // Construct info = pub_sig_A || pub_sig_B (raw bytes, not hex strings)
   const info = new Uint8Array(pubSigA.length + pubSigB.length);
   info.set(pubSigA, 0);
   info.set(pubSigB, pubSigA.length);
 
-  // HKDF with Blake2b: Extract phase uses sid as salt, Expand uses info
-  // @noble/hashes hkdf(hash, salt, ikm, info, length) handles Extract+Expand
-  const kSessionBytes = hkdf(blake2b, sidBytes, sharedSecretBytes, info, 32);
-
-  // Validate output is exactly 32 bytes (256-bit key)
-  if (!(kSessionBytes instanceof Uint8Array) || kSessionBytes.length !== 32) {
-    throw new Error(
-      `Invalid K_session: expected 32-byte Uint8Array, got ${typeof kSessionBytes} of length ${kSessionBytes?.length}`,
-    );
-  }
-
-  if (!(kSessionBytes instanceof Uint8Array) || kSessionBytes.length !== 32) {
-    throw new Error(
-      `Invalid K_session length: expected 32, got ${kSessionBytes?.length}`,
-    );
-  }
-
+  const kSessionBytes = deriveSessionKey(sidBytes, sharedSecretBytes, info, 32);
   session.setSessionKey(kSessionBytes);
 
   // 5. Mailbox ID Derivation

@@ -23,6 +23,7 @@ const LOBBY_MESSAGE_TYPES = {
   LOBBY_KICKED: "lobby_kicked",
   LOBBY_CLOSE: "lobby_close",
   GROUP_MESSAGE: "group_message",
+  VOICE_DH: "voice_dh",
 };
 
 export class LobbyMessageHandler {
@@ -31,6 +32,16 @@ export class LobbyMessageHandler {
    */
   constructor(lobbyManager) {
     this.lobbyManager = lobbyManager;
+    /** @type {((dmMailboxId: string, msg: { type: string, pub?: string }) => void) | null} */
+    this._onVoiceDhMessage = null;
+  }
+
+  /**
+   * Register handler for voice_dh messages (bootstrap voice session over lobby). When a decrypted DM has type voice_dh, this is called with (dmMailboxId, msg).
+   * @param {((dmMailboxId: string, msg: { type: string, pub?: string }) => void) | null} fn
+   */
+  setOnVoiceDhMessage(fn) {
+    this._onVoiceDhMessage = fn ?? null;
   }
 
   /**
@@ -118,6 +129,14 @@ export class LobbyMessageHandler {
         });
         this._handleLobbyClose(msg);
         return true;
+
+      case LOBBY_MESSAGE_TYPES.VOICE_DH:
+        if (this._onVoiceDhMessage) {
+          this._onVoiceDhMessage(dmMailboxId, msg);
+          return true;
+        }
+        log.debug("LobbyMessageHandler: voice_dh received but no handler registered");
+        return false;
 
       default:
         log.debug("LobbyMessageHandler: Unrecognized lobby message type", {

@@ -168,6 +168,9 @@ export class KKGameEngine {
     // Cached audit data snapshot (captured before stop() wipes vault)
     this._cachedAuditData = null;
 
+    /** @type {{ handleMatch: (data: Object) => void } | null} */
+    this._voiceHandler = null;
+
     // Track initialization promise to prevent double-init
     this._initPromise = null;
 
@@ -1337,9 +1340,10 @@ export class KKGameEngine {
    * Uses the game namespace (set via setGameNamespace or init) for sovereign prefix and meta.game filter.
    *
    * @param {Function} onLobby - Callback for each discovered lobby
+   * @param {Object} [options] - Discovery options (e.g. maxAgeMins)
    * @returns {Function} Unsubscribe function
    */
-  searchLobbies(onLobby) {
+  searchLobbies(onLobby, options = {}) {
     this._ensureReady();
     this._ensureLobby();
 
@@ -1359,6 +1363,7 @@ export class KKGameEngine {
           prefix: sovereignPrefix,
           gameName,
           onLobby,
+          ...options,
         });
 
         if (stopped) {
@@ -2196,6 +2201,12 @@ export class KKGameEngine {
         return;
       }
 
+      // Voice (RTT / audio) — route to registered voice handler if present
+      if (rawPayload.startsWith("KKTP:V:")) {
+        if (this._voiceHandler) this._voiceHandler.handleMatch(match);
+        return;
+      }
+
       const event = await this._session.processIncomingPayload(rawPayload);
       if (
         !event ||
@@ -2487,6 +2498,30 @@ export class KKGameEngine {
         setTimeout(() => reject(new Error(message)), timeoutMs),
       ),
     ]);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Voice handler registration (same pattern as lobby — engine routes, handler processes)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Register the voice inbound handler so the engine routes KKTP:V: matches to it.
+   * @param {{ handleMatch: (data: Object) => void, destroy?: () => void }} handler
+   */
+  registerVoiceHandler(handler) {
+    if (this._voiceHandler) this.unregisterVoiceHandler();
+    this._voiceHandler = handler;
+    log.info("KKGameEngine: voice handler registered");
+  }
+
+  /**
+   * Unregister the voice handler and call its cleanup hook if present.
+   */
+  unregisterVoiceHandler() {
+    if (!this._voiceHandler) return;
+    this._voiceHandler.destroy?.();
+    this._voiceHandler = null;
+    log.info("KKGameEngine: voice handler unregistered");
   }
 }
 

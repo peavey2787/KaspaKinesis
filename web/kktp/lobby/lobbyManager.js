@@ -99,6 +99,8 @@ import {
   handleJoinResponse as _handleJoinResponse
 } from "./parts/lobbyJoins.js";
 
+import { deriveSessionKey } from "../protocol/utils/sessionKeyDerivation.js";
+
 import {
   waitForJoinCode as _waitForJoinCode,
   resolveJoinCode,
@@ -154,6 +156,7 @@ export class LobbyManager {
       onMemberJoin: null,
       onMemberLeave: null,
       onGroupMessage: null,
+      onVoiceDhFromGroup: (groupMailboxId, msg) => this.handler._onVoiceDhMessage?.(groupMailboxId, msg),
       onKeyRotation: null,
       onLobbyClose: null,
       onStateChange: null,
@@ -176,6 +179,29 @@ export class LobbyManager {
   /** @returns {Object|null} Current lobby info */
   get lobby() {
     return this._ctx.lobby;
+  }
+
+  /**
+   * Get a 32-byte voice group key derived from the lobby group key.
+   * All peers in the lobby can use this for voice encrypt/decrypt.
+   * @returns {Uint8Array|null} Voice group key (32 bytes) or null if not in a lobby
+   */
+  getVoiceGroupKey() {
+    if (
+      this._ctx.state !== LOBBY_STATES.HOSTING &&
+      this._ctx.state !== LOBBY_STATES.MEMBER
+    ) {
+      return null;
+    }
+    const groupKey = this._ctx.lobby?.groupKey;
+    if (!(groupKey instanceof Uint8Array) || groupKey.length !== 32) {
+      return null;
+    }
+    const salt = new TextEncoder().encode("KKTP:voice:group:1");
+    const info = this._ctx.lobby?.groupMailboxId
+      ? new TextEncoder().encode(this._ctx.lobby.groupMailboxId)
+      : new Uint8Array(0);
+    return deriveSessionKey(salt, groupKey, info, 32);
   }
 
   /** @returns {boolean} Whether this client is the lobby host */
